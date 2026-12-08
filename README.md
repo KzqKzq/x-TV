@@ -2,8 +2,6 @@
 
 基于 [Longbridge NSH (Native Shell)](https://nsh.dev/) 与 Rust 构建的原生 Windows 桌面端影视客户端，兼容 [LibreSpark/LibreTV](https://github.com/LibreSpark/LibreTV) 生态接口与订阅格式。
 
-采用 **Apple Liquid Glass** 悬浮层级、纯黑白灰克制视觉体系与 GPU WGSL 实时边缘折射材质，并内置本地 Rust 回环流媒体代理与 HLS 广告切片过滤引擎。
-
 ---
 
 ## 界面预览
@@ -13,7 +11,7 @@
     <td width="50%" align="center">
       <img src="docs/screenshots/discover.jpg" alt="探索发现页" />
       <br />
-      <sub><b>探索发现</b> · 高清 Hero 海报、继续观看与悬浮液态玻璃导航</sub>
+      <sub><b>探索发现</b> · 高清 Hero 海报、继续观看与推荐片库</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/screenshots/search.jpg" alt="全网片源聚合搜索" />
@@ -37,15 +35,8 @@
 
 ---
 
-## 核心特性
+## 功能特性
 
-### 1. 视觉与原生交互体验
-- **GPU WGSL 液态玻璃（Liquid Glass）**：基于 NSH `<Shader>` + `sample_backdrop(uv)` 在 GPU 上实现边缘曲率折射、轻微 RGB 色散、高光细描边与中心高对比度磨砂，仅作用于悬浮导航胶囊、工具按钮、播放器控栏与浮层弹窗，内容列表保持干净实体表面。
-- **纯黑白灰双主题**：支持跟随 Windows 系统外观或一键切换浅色/深色主题。
-- **原生 UI 线程动效**：顶部悬浮导航内置原生弹簧滑动指示器，页面切换与卡片列表采用 `createMotion` + `Animated.stagger` + `LayoutAnimation`，完整遵循系统 `reduceMotion` 减弱动画偏好。
-- **无边框沉浸窗口**：隐藏系统默认标题栏，整条顶部悬浮区支持窗口拖拽与双击最大化，自适应缩放不重叠。
-
-### 2. 影视点播与直播能力
 - **探索发现（Discover）**：集成豆瓣实时推荐、Bangumi 新番与影视榜单，自动将海报升级为高清原图并通过本地 Rust 代理转发（绕过防盗链），内置断点继续观看条。
 - **多源聚合搜索（Search）**：并发检索所有已启用的 Apple CMS v10 / LibreTV JSON 站点，按片名与年份自动聚合并去重，一键对比片源与选集。
 - **影院播放器（Player）**：基于 Windows WebView2 + `hls.js` 构建，支持 HLS `#EXT-X-DISCONTINUITY` 插播广告自动剔除、跨片源测速带进度无缝切换、片头/片尾跳过时间点记录、倍速播映、Web Audio 人声增益放大（50%–300%）与画中画。
