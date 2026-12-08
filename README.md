@@ -92,6 +92,16 @@
 
 ---
 
+## 下载与安装（Windows）
+
+前往 [GitHub Releases](https://github.com/KzqKzq/x-TV/releases) 下载最新的 `x-TV-*-windows-x86_64.zip`，解压后双击运行 `LibreTV.exe` 即可（无需安装 Node.js 或 Rust，仅依赖 Windows 10/11 自带的 WebView2 Runtime）。
+
+### 发布新版本（GitHub Actions 自动构建）
+
+仓库已配置 `.github/workflows/release.yml`，推送任意 `v*` 标签（如 `v0.1.0-beta.1`、`v0.2.0`）或在 Actions 页面手动触发即可自动完成检查、测试、打包并发布 Windows 安装压缩包与 SHA256 校验文件。
+
+---
+
 ## 环境要求与快速开始
 
 ### 前置依赖

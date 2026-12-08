@@ -1,0 +1,111 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0-beta.1)"
+        required: false
+        default: "v0.1.0-beta.1"
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    name: Build & Release (Windows x86_64)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust 1.97.1
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.97.1
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            ext/libretv-native
+
+      - name: Install NSH CLI
+        shell: pwsh
+        run: |
+          irm https://nsh.dev/install.ps1 | iex
+          "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Verify NSH toolchain and run checks & tests
+        shell: pwsh
+        run: |
+          nsh --version
+          nsh check
+          nsh test
+
+      - name: Package Windows portable (.zip) and installer (.exe)
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "${{ inputs.tag }}" }
+          if (-not $tag) { $tag = "v0.1.0-beta.1" }
+          $appVersion = ($tag -replace '^v', '') -replace '-.*$', ''
+          Write-Host "Packaging tag=$tag (app-version=$appVersion)"
+
+          # Add preinstalled Inno Setup 6 to PATH if available on windows-latest
+          $innoDir = "C:\Program Files (x86)\Inno Setup 6"
+          if (Test-Path "$innoDir\ISCC.exe") {
+            $env:Path = "$innoDir;$env:Path"
+          }
+
+          nsh package --target windows --app-version $appVersion
+
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $zip = Get-ChildItem ".nsh/out" -Filter "*.zip" | Select-Object -First 1
+          if (-not $zip) {
+            throw "Expected a .zip package in .nsh/out, but none was found."
+          }
+
+          $zipAsset = "x-TV-$tag-windows-x86_64.zip"
+          Copy-Item $zip.FullName "dist/$zipAsset" -Force
+
+          $installer = Get-ChildItem ".nsh/out" -Filter "*.exe" | Select-Object -First 1
+          $checksumLines = @()
+          $zipHash = (Get-FileHash "dist/$zipAsset" -Algorithm SHA256).Hash.ToLower()
+          $checksumLines += "$zipHash  $zipAsset"
+
+          if ($installer) {
+            $setupAsset = "x-TV-$tag-windows-x86_64-setup.exe"
+            Copy-Item $installer.FullName "dist/$setupAsset" -Force
+            $setupHash = (Get-FileHash "dist/$setupAsset" -Algorithm SHA256).Hash.ToLower()
+            $checksumLines += "$setupHash  $setupAsset"
+          }
+
+          $checksumLines | Out-File -FilePath "dist/SHA256SUMS.txt" -Encoding ascii
+
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "ZIP_ASSET=$zipAsset" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "IS_PRERELEASE=$($tag.Contains('-').ToString().ToLower())" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: x-TV ${{ env.RELEASE_TAG }}
+          prerelease: ${{ env.IS_PRERELEASE == 'true' }}
+          generate_release_notes: true
+          body: |
+            > [!NOTE]
+            > 当前为早期测试版（Windows x86_64），尚未完成所有功能的全面验证，仅供技术学习与交流使用。后续计划支持 macOS。
+
+            ### 下载与运行（Windows）
+            - **绿色便携版**：下载 `${{ env.ZIP_ASSET }}`，解压后双击目录内的 `LibreTV.exe` 即可运行
+            - **安装版（如有）**：下载 `*-setup.exe` 按向导安装
+            - 运行环境：Windows 10 / 11（自带 Edge WebView2 Runtime）
+          files: |
+            dist/*.zip
+            dist/*.exe
+            dist/SHA256SUMS.txt

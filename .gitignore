@@ -1,5 +1,6 @@
 # NSH generated files & build outputs
 .nsh/
+dist/
 target/
 **/target/
 
