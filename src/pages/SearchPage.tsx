@@ -1,0 +1,223 @@
+import { Scroll, Text, View, createMotion, effect } from "nsh";
+import { Button as BaseButton } from "nsh/base";
+import {
+  clearSearchHistory,
+  openDetailGroup,
+  performSearch,
+  playVodItem,
+  searchError,
+  searchGroups,
+  searchHistory,
+  searchKeyword,
+  searchLoading,
+  sources,
+} from "../store";
+import { MOTION_CLASS, createPageMotion, playStaggerEntrance } from "../motion";
+import { Badge, Button, Empty, Icon, Input, Skeleton, Surface } from "../ui";
+import { PosterImage } from "../components/PosterImage";
+
+/** Multi-source aggregated CMS search page with grouped results & instant playback. */
+export function SearchPage() {
+  const pageMotion = createPageMotion();
+  const cardMotions = Array.from({ length: 16 }, () =>
+    createMotion({ initial: { opacity: 0, translateY: 12 } }),
+  );
+
+  effect(() => {
+    void pageMotion.play("fadeInUp", { duration: 220 });
+  });
+
+  effect(() => {
+    const groups = searchGroups();
+    const active = cardMotions.slice(0, Math.min(groups.length, cardMotions.length));
+    playStaggerEntrance(active, 32);
+  });
+
+  const enabledSourceCount = () => sources().filter((s) => s.enabled).length;
+
+  return (
+    <Scroll class="flex-1 w-full bg-background" style={pageMotion.style}>
+      <View class="mx-auto w-full max-w-6xl gap-6 px-8 pb-12 pt-16">
+        {/* Search header & capsule search bar */}
+        <View class="gap-3">
+          <View class="flex-row items-center justify-between">
+            <Text class="text-xl font-bold tracking-tight text-foreground">全网片源聚合搜索</Text>
+            <Text class="font-mono text-xs text-muted-foreground">
+              {`已启用 ${enabledSourceCount()} 个 CMS 线路`}
+            </Text>
+          </View>
+
+          <View class="flex-row items-center gap-2.5">
+            <Input
+              value={searchKeyword()}
+              onChange={(val) => searchKeyword.set(val)}
+              onSubmit={(val) => void performSearch(val)}
+              placeholder="输入片名、剧集或关键词（如：沙丘、庆余年、芙莉莲）..."
+              leadingIcon="search"
+              clearable
+              pill
+              autoFocus
+              testID="search-input"
+              class="flex-1 h-10"
+            />
+            <Button
+              variant="primary"
+              pill
+              size="lg"
+              icon="search"
+              loading={searchLoading()}
+              testID="search-submit-btn"
+              onPress={() => void performSearch(searchKeyword())}
+            >
+              搜索
+            </Button>
+          </View>
+
+          {/* Search history chips */}
+          <If when={searchHistory().length > 0}>
+            <View class="flex-row flex-wrap items-center gap-1.5">
+              {searchHistory().map((tag) => (
+                <Button
+                  size="xs"
+                  pill
+                  variant="outline"
+                  onPress={() => void performSearch(tag)}
+                >
+                  {tag}
+                </Button>
+              ))}
+              <Button size="xs" pill variant="ghost" onPress={clearSearchHistory}>
+                清空历史
+              </Button>
+            </View>
+          </If>
+        </View>
+
+        {/* Loading skeletons */}
+        <If when={searchLoading()}>
+          <View class="flex-row flex-wrap gap-4">
+            {[0, 1, 2, 3, 4, 5].map(() => (
+              <Surface class="w-80 gap-3">
+                <View class="flex-row gap-3">
+                  <Skeleton class="h-28 w-20 rounded-(--radius)" />
+                  <View class="flex-1 gap-2">
+                    <Skeleton class="h-4 w-36" />
+                    <Skeleton class="h-3 w-24" />
+                    <Skeleton class="h-8 w-full" />
+                  </View>
+                </View>
+              </Surface>
+            ))}
+          </View>
+        </If>
+
+        {/* Error notice */}
+        <If when={searchError()}>
+          {(err) => (
+            <Empty
+              icon="alertTriangle"
+              title="搜索未能完成"
+              description={err()}
+              actionLabel="重试"
+              onAction={() => void performSearch(searchKeyword())}
+            />
+          )}
+        </If>
+
+        {/* Results Grid */}
+        <If
+          when={!searchLoading() && searchGroups().length > 0}
+          else={
+            <If when={!searchLoading() && !searchError()}>
+              <Empty
+                icon="search"
+                title={searchKeyword().trim() ? "未找到匹配影视" : "输入关键词开始聚合检索"}
+                description={
+                  searchKeyword().trim()
+                    ? "可尝试缩短片名或前往设置检查已启用片源。"
+                    : "一次并发查询全部启用的 Apple CMS 点播源，并按片名自动聚合多条高清线路。"
+                }
+              />
+            </If>
+          }
+        >
+          <View class="gap-3">
+            <Text class="text-xs text-muted-foreground">
+              {`聚合结果 ${searchGroups().length} 部`}
+            </Text>
+
+            <View class="flex-row flex-wrap gap-4">
+              {searchGroups().map((group, idx) => {
+                const m = cardMotions[idx];
+                const primary = group.sources[0];
+                return (
+                  <Surface
+                    style={m ? m.style : undefined}
+                    class="w-full md:w-[48%] lg:w-[32%] gap-3 hover:border-foreground/30"
+                  >
+                    <BaseButton
+                      testID={`search-group-${group.key}`}
+                      onPress={() => openDetailGroup(group)}
+                      class={`flex-row gap-3 text-left ${MOTION_CLASS.controlPress}`}
+                    >
+                      <PosterImage
+                        src={group.poster}
+                        title={group.title}
+                        class="h-32 w-24 rounded-(--radius) border border-border shrink-0"
+                      />
+                      <View class="flex-1 justify-between py-0.5">
+                        <View class="gap-1.5">
+                          <Text class="line-clamp-2 text-sm font-semibold text-foreground">
+                            {group.title}
+                          </Text>
+                          <View class="flex-row flex-wrap items-center gap-1.5">
+                            <Badge variant="primary" label={`${group.sources.length} 源`} />
+                            <If when={group.year}>
+                              {(y) => <Badge label={y()} />}
+                            </If>
+                            <If when={group.remarks}>
+                              {(rm) => <Badge label={rm()} />}
+                            </If>
+                          </View>
+                        </View>
+
+                        <View class="flex-row items-center justify-between pt-2">
+                          <Text class="line-clamp-1 text-xs text-muted-foreground">
+                            {group.sources.map((s) => s.sourceName).slice(0, 2).join(" / ")}
+                          </Text>
+                          <View class="flex-row items-center gap-1">
+                            <Icon name="chevronRight" size={14} color="muted-foreground" />
+                          </View>
+                        </View>
+                      </View>
+                    </BaseButton>
+
+                    <View class="flex-row items-center gap-2 border-t border-border pt-2.5">
+                      <Button
+                        variant="primary"
+                        pill
+                        size="xs"
+                        icon="play"
+                        onPress={() => void playVodItem(primary, 0, 0, group.sources)}
+                      >
+                        立即播放
+                      </Button>
+                      <Button
+                        variant="outline"
+                        pill
+                        size="xs"
+                        onPress={() => openDetailGroup(group)}
+                      >
+                        选集与片源
+                      </Button>
+                    </View>
+                  </Surface>
+                );
+              })}
+            </View>
+          </View>
+        </If>
+      </View>
+    </Scroll>
+  );
+}

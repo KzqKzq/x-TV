@@ -1,0 +1,580 @@
+import { Scroll, Text, View, computed, effect, signal } from "nsh";
+import {
+  enqueueDownload,
+  navigate,
+  playerSession,
+  playerSidebarOpen,
+  playerSidebarTab,
+  recordPlaybackProgress,
+  saveSkipMarkers,
+  selectPlayerEpisode,
+  settings,
+  skipMarkersByShow,
+  switchPlayerSource,
+  updateSettings,
+} from "../store";
+import { buildPlayableStreamUrl } from "../services/nativeBridge";
+import { measureStreamSpeed } from "../services/cms";
+import { createPageMotion, layoutSpring } from "../motion";
+import {
+  Badge,
+  Button,
+  Empty,
+  GlassSurface,
+  Icon,
+  IconButton,
+  Slider,
+  Surface,
+  Switch,
+  Tab,
+  Tabs,
+  showToast,
+} from "../ui";
+import {
+  PlayerViewport,
+  formatTimecode,
+  type PlayerBridgeEvent,
+  type PlayerBridgeHandle,
+} from "../components/PlayerViewport";
+
+const SPEED_RATES = [0.75, 1.0, 1.25, 1.5, 2.0];
+
+/**
+ * Cinema Theater Player page following Windows WebView2 HWND Z-order rules:
+ * Video stage is bordered by native HUD bar at bottom and docked right sidebar (no floating overlay clipping WebView2).
+ */
+export function PlayerPage() {
+  const pageMotion = createPageMotion();
+  const isPlaying = signal(true);
+  const isMuted = signal(false);
+  const currentSec = signal(0);
+  const durationSec = signal(2700);
+  const resolutionLabel = signal<string>("");
+  const playbackRate = signal(settings().defaultPlaybackRate);
+  const volume = signal(settings().defaultVolume);
+  const boostPct = signal(settings().volumeBoostPercent);
+  const speedMap = signal<Record<string, number>>({});
+  const testingSpeeds = signal(false);
+
+  let bridge: PlayerBridgeHandle | null = null;
+  let skippedIntroOnce = false;
+
+  effect(() => {
+    void pageMotion.play("fadeInUp", { duration: 220 });
+  });
+
+  const currentEpisode = computed(() => {
+    const sess = playerSession();
+    if (!sess) return null;
+    return sess.episodes[sess.episodeIndex] ?? null;
+  });
+
+  const playableUrl = computed(() => {
+    const sess = playerSession();
+    const ep = currentEpisode();
+    if (!sess) return "";
+    if (sess.localFilePath) {
+      return buildPlayableStreamUrl(ep?.url ?? "", {
+        stripAds: false,
+        localFilePath: sess.localFilePath,
+      });
+    }
+    if (!ep?.url) return "";
+    return buildPlayableStreamUrl(ep.url, { stripAds: settings().adFilterEnabled });
+  });
+
+  const currentMarkers = computed(() => {
+    const sess = playerSession();
+    if (!sess) return { introStartSec: 0, introEndSec: 90, outroStartSec: 2400, autoSkip: true };
+    return (
+      skipMarkersByShow()[sess.title] ?? {
+        introStartSec: 0,
+        introEndSec: 90,
+        outroStartSec: 2400,
+        autoSkip: settings().autoSkipIntroOutro,
+      }
+    );
+  });
+
+  const handleBridgeEvent = (ev: PlayerBridgeEvent) => {
+    if (ev.type === "loaded") {
+      if (ev.duration && ev.duration > 0) durationSec.set(ev.duration);
+      if (ev.width && ev.height) resolutionLabel.set(`${ev.height}P`);
+      skippedIntroOnce = false;
+    } else if (ev.type === "timeupdate") {
+      const pos = ev.currentTime ?? 0;
+      const dur = ev.duration || durationSec();
+      currentSec.set(pos);
+      if (dur > 0) durationSec.set(dur);
+      isPlaying.set(!ev.paused);
+      recordPlaybackProgress(pos, dur);
+
+      const m = currentMarkers();
+      if (m.autoSkip && !skippedIntroOnce && pos > 1 && pos < m.introEndSec - 4) {
+        skippedIntroOnce = true;
+        bridge?.seek(m.introEndSec);
+        showToast(`已自动跳过片头 (${formatTimecode(m.introEndSec)})`, { tone: "info" });
+      }
+      if (m.autoSkip && m.outroStartSec > 60 && pos >= m.outroStartSec) {
+        const sess = playerSession();
+        if (sess && sess.episodeIndex + 1 < sess.episodes.length) {
+          selectPlayerEpisode(sess.episodeIndex + 1);
+        }
+      }
+    } else if (ev.type === "state") {
+      isPlaying.set(!ev.paused);
+    } else if (ev.type === "resolution" && ev.height) {
+      resolutionLabel.set(`${ev.height}P`);
+    } else if (ev.type === "ended") {
+      const sess = playerSession();
+      if (sess && sess.episodeIndex + 1 < sess.episodes.length) {
+        selectPlayerEpisode(sess.episodeIndex + 1);
+      }
+    } else if (ev.type === "error" && ev.message) {
+      showToast(ev.message, { tone: "error" });
+    }
+  };
+
+  const runCrossSourceSpeedTest = async () => {
+    const sess = playerSession();
+    if (!sess || testingSpeeds()) return;
+    testingSpeeds.set(true);
+    try {
+      const entries = await Promise.all(
+        sess.alternatives.map(async (alt) => {
+          const ep = alt.episodes[sess.episodeIndex] ?? alt.episodes[0];
+          if (!ep?.url) return [alt.sourceId, -1] as const;
+          try {
+            const ms = await measureStreamSpeed(ep.url);
+            return [alt.sourceId, ms] as const;
+          } catch {
+            return [alt.sourceId, -1] as const;
+          }
+        }),
+      );
+      speedMap.set(Object.fromEntries(entries));
+      showToast("各备用片源节点测速完成", { tone: "success" });
+    } finally {
+      testingSpeeds.set(false);
+    }
+  };
+
+  return (
+    <View class="flex-1 w-full bg-background pt-14" style={pageMotion.style}>
+      <If
+        when={playerSession()}
+        else={
+          <View class="flex-1 items-center justify-center p-8">
+            <Empty
+              icon="play"
+              title="当前没有正在播映的影片"
+              description="从探索推荐或聚合搜索任选影片，即可进入无边框沉浸影院播放器。"
+              actionLabel="前往探索片库"
+              onAction={() => navigate("discover")}
+            />
+          </View>
+        }
+      >
+        {(sess) => (
+          <View class="flex-1 flex-row overflow-hidden">
+            {/* Left Stage + Native Transport HUD Bar */}
+            <View class="flex-1 flex-col bg-stage">
+              {/* Header meta bar above WebView2 */}
+              <View class="flex-row items-center justify-between border-b border-border/30 bg-stage px-5 py-2.5">
+                <View class="flex-row items-center gap-2.5">
+                  <Text class="text-sm font-semibold text-stage-foreground">
+                    {sess().title}
+                  </Text>
+                  <Badge variant="neutral" label={currentEpisode()?.title ?? "正片"} />
+                  <Badge variant="neutral" label={sess().sourceName} />
+                  <If when={resolutionLabel()}>
+                    {(res) => <Badge variant="primary" label={res()} />}
+                  </If>
+                  <If when={settings().adFilterEnabled}>
+                    <Badge variant="success" label="HLS 去广告拦截已开启" />
+                  </If>
+                </View>
+
+                <View class="flex-row items-center gap-1.5">
+                  <Button
+                    size="xs"
+                    pill
+                    variant="glass"
+                    icon="panelLeft"
+                    testID="player-toggle-sidebar"
+                    onPress={() => {
+                      layoutSpring();
+                      playerSidebarOpen.set(!playerSidebarOpen());
+                    }}
+                  >
+                    {playerSidebarOpen() ? "收起侧栏" : "选集与片源"}
+                  </Button>
+                </View>
+              </View>
+
+              {/* Dedicated WebView2 HWND Stage */}
+              <PlayerViewport
+                streamUrl={playableUrl()}
+                startSec={sess().resumePositionSec}
+                rate={playbackRate()}
+                volume={volume()}
+                boostPercent={boostPct()}
+                muted={isMuted()}
+                onReadyHandle={(h) => {
+                  bridge = h;
+                }}
+                onEvent={handleBridgeEvent}
+                testID="cinema-player-viewport"
+                class="flex-1 w-full"
+              />
+
+              {/* Native Liquid Glass Transport Controls Strip docked below stage */}
+              <View class="border-t border-glass-rim/15 bg-card px-5 py-3">
+                <GlassSurface class="gap-2.5 px-4 py-3">
+                  {/* Seek Scrubber */}
+                  <View class="flex-row items-center gap-3">
+                    <Text class="w-12 font-mono text-xs text-muted-foreground">
+                      {formatTimecode(currentSec())}
+                    </Text>
+                    <Slider
+                      value={currentSec()}
+                      min={0}
+                      max={Math.max(10, durationSec())}
+                      step={1}
+                      accessibilityLabel="播放进度"
+                      testID="player-seek-slider"
+                      onChange={(val) => {
+                        currentSec.set(val);
+                      }}
+                      onChangeEnd={(val) => {
+                        bridge?.seek(val);
+                      }}
+                      class="flex-1"
+                    />
+                    <Text class="w-12 text-right font-mono text-xs text-muted-foreground">
+                      {formatTimecode(durationSec())}
+                    </Text>
+                  </View>
+
+                  {/* Controls row */}
+                  <View class="flex-row items-center justify-between">
+                    <View class="flex-row items-center gap-1.5">
+                      <IconButton
+                        icon={isPlaying() ? "pause" : "play"}
+                        variant="primary"
+                        pill
+                        size="md"
+                        testID="player-play-pause"
+                        accessibilityLabel={isPlaying() ? "暂停" : "播放"}
+                        onPress={() => {
+                          bridge?.toggle();
+                          isPlaying.set(!isPlaying());
+                        }}
+                      />
+                      <IconButton
+                        icon="skipBack"
+                        variant="ghost"
+                        pill
+                        size="sm"
+                        accessibilityLabel="后退 15 秒"
+                        onPress={() => {
+                          const target = Math.max(0, currentSec() - 15);
+                          currentSec.set(target);
+                          bridge?.seek(target);
+                        }}
+                      />
+                      <IconButton
+                        icon="skipForward"
+                        variant="ghost"
+                        pill
+                        size="sm"
+                        accessibilityLabel="前进 15 秒"
+                        onPress={() => {
+                          const target = Math.min(durationSec(), currentSec() + 15);
+                          currentSec.set(target);
+                          bridge?.seek(target);
+                        }}
+                      />
+
+                      <Button
+                        size="xs"
+                        pill
+                        variant="outline"
+                        onPress={() => {
+                          const m = currentMarkers();
+                          currentSec.set(m.introEndSec);
+                          bridge?.seek(m.introEndSec);
+                        }}
+                      >
+                        跳过片头
+                      </Button>
+
+                      <If when={sess().episodes.length > 1}>
+                        <Button
+                          size="xs"
+                          pill
+                          variant="secondary"
+                          disabled={sess().episodeIndex + 1 >= sess().episodes.length}
+                          onPress={() => selectPlayerEpisode(sess().episodeIndex + 1)}
+                        >
+                          下一集
+                        </Button>
+                      </If>
+                    </View>
+
+                    {/* Right Audio Boost + Speed + PiP */}
+                    <View class="flex-row items-center gap-3">
+                      <View class="flex-row items-center gap-1.5">
+                        <IconButton
+                          icon={isMuted() ? "volumeMute" : "volume"}
+                          variant="ghost"
+                          size="xs"
+                          pill
+                          accessibilityLabel="静音切换"
+                          onPress={() => isMuted.set(!isMuted())}
+                        />
+                        <Slider
+                          value={boostPct()}
+                          min={50}
+                          max={300}
+                          step={10}
+                          accessibilityLabel="人声增益放大"
+                          onChange={(v) => {
+                            boostPct.set(v);
+                            updateSettings({ volumeBoostPercent: v });
+                          }}
+                          class="w-24"
+                        />
+                        <Text class="w-10 font-mono text-xs text-muted-foreground">
+                          {`${boostPct()}%`}
+                        </Text>
+                      </View>
+
+                      <View class="flex-row items-center gap-1 rounded-full bg-muted p-0.5">
+                        {SPEED_RATES.map((r) => (
+                          <Button
+                            size="xs"
+                            pill
+                            variant={playbackRate() === r ? "primary" : "ghost"}
+                            onPress={() => {
+                              playbackRate.set(r);
+                              updateSettings({ defaultPlaybackRate: r });
+                            }}
+                          >
+                            {`${r}x`}
+                          </Button>
+                        ))}
+                      </View>
+
+                      <IconButton
+                        icon="externalLink"
+                        variant="outline"
+                        size="sm"
+                        pill
+                        accessibilityLabel="画中画"
+                        onPress={() => bridge?.pip()}
+                      />
+                    </View>
+                  </View>
+                </GlassSurface>
+              </View>
+            </View>
+
+            {/* Right Docked Control Drawer (never overlaps WebView2 HWND) */}
+            <If when={playerSidebarOpen()}>
+              <View class="w-80 border-l border-border bg-card">
+                <View class="border-b border-border p-3">
+                  <Tabs variant="pill" class="w-full justify-between">
+                    <Tab
+                      selected={playerSidebarTab() === "episodes"}
+                      onPress={() => playerSidebarTab.set("episodes")}
+                    >
+                      选集
+                    </Tab>
+                    <Tab
+                      selected={playerSidebarTab() === "sources"}
+                      onPress={() => playerSidebarTab.set("sources")}
+                    >
+                      换源测速
+                    </Tab>
+                    <Tab
+                      selected={playerSidebarTab() === "skip"}
+                      onPress={() => playerSidebarTab.set("skip")}
+                    >
+                      跳过点
+                    </Tab>
+                  </Tabs>
+                </View>
+
+                <Scroll class="flex-1 p-4">
+                  {/* Tab 1: Episodes */}
+                  <If when={playerSidebarTab() === "episodes"}>
+                    <View class="gap-3">
+                      <View class="flex-row items-center justify-between">
+                        <Text class="text-xs font-semibold text-foreground">
+                          {`共 ${sess().episodes.length} 集`}
+                        </Text>
+                        <Button
+                          size="xs"
+                          pill
+                          variant="outline"
+                          icon="download"
+                          onPress={() => {
+                            const activeAlt =
+                              sess().alternatives.find((a) => a.sourceId === sess().sourceId) ??
+                              sess().alternatives[0];
+                            if (activeAlt) enqueueDownload(activeAlt, sess().episodeIndex);
+                          }}
+                        >
+                          缓存当前集
+                        </Button>
+                      </View>
+
+                      <View class="flex-row flex-wrap gap-2">
+                        {sess().episodes.map((ep, idx) => {
+                          const isCurrent = () => sess().episodeIndex === idx;
+                          return (
+                            <Button
+                              size="sm"
+                              variant={isCurrent() ? "primary" : "outline"}
+                              class="min-w-20"
+                              onPress={() => selectPlayerEpisode(idx)}
+                            >
+                              {ep.title}
+                            </Button>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  </If>
+
+                  {/* Tab 2: Cross-Source Switching & Live Speed Test */}
+                  <If when={playerSidebarTab() === "sources"}>
+                    <View class="gap-3">
+                      <Button
+                        variant="outline"
+                        pill
+                        size="sm"
+                        icon="activity"
+                        loading={testingSpeeds()}
+                        onPress={() => void runCrossSourceSpeedTest()}
+                      >
+                        测试各备用片源延迟
+                      </Button>
+
+                      <View class="gap-2">
+                        {sess().alternatives.map((alt) => {
+                          const isCurrent = () => alt.sourceId === sess().sourceId;
+                          const ms = () => speedMap()[alt.sourceId] ?? alt.latencyMs;
+                          return (
+                            <Surface class="p-3 gap-2">
+                              <View class="flex-row items-center justify-between">
+                                <Text class="text-xs font-semibold text-foreground">
+                                  {alt.sourceName}
+                                </Text>
+                                <Badge
+                                  variant={isCurrent() ? "primary" : "neutral"}
+                                  label={
+                                    isCurrent()
+                                      ? "当前"
+                                      : ms() !== undefined
+                                        ? ms()! < 0
+                                          ? "超时"
+                                          : `${ms()} ms`
+                                        : `${alt.episodes.length} 集`
+                                  }
+                                />
+                              </View>
+                              <Button
+                                size="xs"
+                                pill
+                                variant={isCurrent() ? "secondary" : "primary"}
+                                disabled={isCurrent()}
+                                onPress={() => void switchPlayerSource(alt, currentSec())}
+                              >
+                                {isCurrent() ? "播放中" : "带进度无缝切换"}
+                              </Button>
+                            </Surface>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  </If>
+
+                  {/* Tab 3: Intro / Outro Skip Settings */}
+                  <If when={playerSidebarTab() === "skip"}>
+                    <View class="gap-4">
+                      <Switch
+                        checked={currentMarkers().autoSkip}
+                        label="播放时自动跳过片头/片尾"
+                        onChange={(checked) => saveSkipMarkers(sess().title, { autoSkip: checked })}
+                      />
+
+                      <Surface class="gap-3 p-3">
+                        <View class="flex-row items-center justify-between">
+                          <Text class="text-xs font-medium text-foreground">片头结束点</Text>
+                          <Text class="font-mono text-xs text-muted-foreground">
+                            {formatTimecode(currentMarkers().introEndSec)}
+                          </Text>
+                        </View>
+                        <Slider
+                          value={currentMarkers().introEndSec}
+                          min={0}
+                          max={300}
+                          step={5}
+                          onChange={(val) => saveSkipMarkers(sess().title, { introEndSec: val })}
+                        />
+                        <Button
+                          size="xs"
+                          pill
+                          variant="outline"
+                          onPress={() => {
+                            saveSkipMarkers(sess().title, {
+                              introEndSec: Math.round(currentSec()),
+                            });
+                            showToast("已将当前时间设为片头结束点", { tone: "success" });
+                          }}
+                        >
+                          将当前进度设为片头点
+                        </Button>
+                      </Surface>
+
+                      <Surface class="gap-3 p-3">
+                        <View class="flex-row items-center justify-between">
+                          <Text class="text-xs font-medium text-foreground">片尾跳过点</Text>
+                          <Text class="font-mono text-xs text-muted-foreground">
+                            {formatTimecode(currentMarkers().outroStartSec)}
+                          </Text>
+                        </View>
+                        <Slider
+                          value={currentMarkers().outroStartSec}
+                          min={300}
+                          max={Math.max(600, durationSec())}
+                          step={10}
+                          onChange={(val) => saveSkipMarkers(sess().title, { outroStartSec: val })}
+                        />
+                        <Button
+                          size="xs"
+                          pill
+                          variant="outline"
+                          onPress={() => {
+                            saveSkipMarkers(sess().title, {
+                              outroStartSec: Math.round(currentSec()),
+                            });
+                            showToast("已将当前时间设为片尾跳过点", { tone: "success" });
+                          }}
+                        >
+                          将当前进度设为片尾点
+                        </Button>
+                      </Surface>
+                    </View>
+                  </If>
+                </Scroll>
+              </View>
+            </If>
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}

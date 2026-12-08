@@ -1,0 +1,103 @@
+# x-TV (LibreTV Windows Desktop Client)
+
+基于 [Longbridge NSH (Native Shell)](https://nsh.dev/) 与 Rust 构建的原生 Windows 桌面端影视客户端，兼容 [LibreSpark/LibreTV](https://github.com/LibreSpark/LibreTV) 生态接口与订阅格式。
+
+采用 **Apple Liquid Glass** 悬浮层级、纯黑白灰克制视觉体系与 GPU WGSL 实时边缘折射材质，并内置本地 Rust 回环流媒体代理与 HLS 广告切片过滤引擎。
+
+---
+
+## 核心特性
+
+### 1. 视觉与原生交互体验
+- **GPU WGSL 液态玻璃（Liquid Glass）**：基于 NSH `<Shader>` + `sample_backdrop(uv)` 在 GPU 上实现边缘曲率折射、轻微 RGB 色散、高光细描边与中心高对比度磨砂，仅作用于悬浮导航胶囊、工具按钮、播放器控栏与浮层弹窗，内容列表保持干净实体表面。
+- **纯黑白灰双主题**：支持跟随 Windows 系统外观或一键切换浅色/深色主题。
+- **原生 UI 线程动效**：顶部悬浮导航内置原生弹簧滑动指示器，页面切换与卡片列表采用 `createMotion` + `Animated.stagger` + `LayoutAnimation`，完整遵循系统 `reduceMotion` 减弱动画偏好。
+- **无边框沉浸窗口**：隐藏系统默认标题栏，整条顶部悬浮区支持窗口拖拽与双击最大化，自适应缩放不重叠。
+
+### 2. 影视点播与直播能力
+- **探索发现（Discover）**：集成豆瓣实时推荐、Bangumi 新番与影视榜单，自动将海报升级为高清原图并通过本地 Rust 代理转发（绕过防盗链），内置断点继续观看条。
+- **多源聚合搜索（Search）**：并发检索所有已启用的 Apple CMS v10 / LibreTV JSON 站点，按片名与年份自动聚合并去重，一键对比片源与选集。
+- **影院播放器（Player）**：基于 Windows WebView2 + `hls.js` 构建，支持 HLS `#EXT-X-DISCONTINUITY` 插播广告自动剔除、跨片源测速带进度无缝切换、片头/片尾跳过时间点记录、倍速播映、Web Audio 人声增益放大（50%–300%）与画中画。
+- **电视直播（Live IPTV）**：支持导入标准 `.m3u` / `.m3u8` 订阅与 XMLTV EPG 节目单，显示实时节目进度、频道分组筛选、收藏置顶、快捷换台与 `.m3u` 导出。
+- **观看历史与离线缓存（History & Downloads）**：本地秒级断点持久化；支持 M3U8 分段并发离线下载、暂停/继续与本地 Range (`206`) 流畅回放。
+- **片源健康度与双模同步（Settings）**：支持片源批量探活测速、异常梯度冷却与一键恢复，兼容导入 LibreTV JSON (`api_site`) / TVBox (`sites`/`lives`) / 接口目录配置，支持纯本地直连或可选绑定自建 LibreTV 服务端同步，支持配置数据 JSON 导入导出备份。
+
+---
+
+## 快捷键
+
+| 快捷键 | 功能 |
+| :--- | :--- |
+| `Ctrl + K` | 快速跳转至全网聚合搜索 |
+| `↑` / `↓` | 直播页切换上一台 / 下一台 |
+| `Backspace` | 直播页快速切回上一个观看频道 |
+| `F11` | 窗口全屏切换 |
+
+---
+
+## 架构与目录结构
+
+项目采用 NSH `mixed` 架构：TSX 负责声明式 UI 与业务逻辑，Rust `nshm` 扩展负责本地 HTTP CORS 代理、M3U8 广告过滤与 IPTV 解析。
+
+```text
+.
+├── App.tsx                     # 应用入口（挂载桌面根组件）
+├── App.test.tsx                # Headless UI 与核心服务集成测试（nsh test）
+├── nsh.json                    # NSH 应用配置、窗口尺寸与原生扩展依赖
+├── theme.json                  # 黑白灰浅/深色语义 Design Tokens
+├── rust-toolchain.toml         # 锁定 Rust 1.97.1 工具链以匹配 nsh-core 0.8.1
+├── src/
+│   ├── App.tsx                 # 根视图容器、路由切换与全局快捷键
+│   ├── store.ts                # 响应式全局状态与本地持久化存储
+│   ├── types.ts                # 点播、直播、下载、设置与订阅类型定义
+│   ├── motion.ts               # UI 线程动效预设与交错入场编排
+│   ├── ui/                     # 基于 nsh/base 封装的组件库与 WGSL LiquidGlass 材质
+│   ├── components/             # FloatingNav、DetailSheet、PlayerViewport、PosterImage
+│   ├── pages/                  # Discover / Search / Player / Live / History / Downloads / Settings
+│   └── services/               # CMS 搜索、推荐榜单、直播 EPG、订阅导入、离线下载、本地代理桥接
+└── ext/libretv-native/         # Rust 原生扩展模块 (libretv-native)
+    ├── Cargo.toml
+    └── src/
+        ├── lib.rs              # #[native_module("libretv-native")] 导出接口
+        ├── proxy.rs            # 本地回环 CORS 代理、Referer 转发、本地 Range 206 服务
+        └── m3u8.rs             # HLS 不连续广告分片剔除、URI 重写与 M3U 列表解析
+```
+
+---
+
+## 环境要求与快速开始
+
+### 前置依赖
+- **Windows 10 / 11**（已自带 Edge WebView2 Runtime）
+- **NSH CLI (`>= 0.8.1`)**：
+  ```powershell
+  irm https://nsh.dev/install.ps1 | iex
+  ```
+- **Rust 工具链 (`1.97.1`)** 与 MSVC 构建工具（仓库已通过 `rust-toolchain.toml` 自动声明）：
+  ```powershell
+  rustup toolchain install 1.97.1
+  ```
+
+### 常用开发命令
+
+```powershell
+# 1. 类型检查与 Rust 原生模块编译校验
+nsh check
+
+# 2. 运行全部单元测试与 Headless UI 测试（Rust + TSX）
+nsh test
+
+# 3. 启动 Windows 开发桌面端（支持热重载）
+nsh run
+
+# 4. 构建发布产物 / 打包 Windows 客户端
+nsh build
+nsh package
+```
+
+---
+
+## 致谢
+
+- [LibreSpark/LibreTV](https://github.com/LibreSpark/LibreTV) — 开源影视站协议与生态灵感
+- [Longbridge NSH](https://nsh.dev/) — 跨平台原生 UI 框架与 WGSL 着色器运行时

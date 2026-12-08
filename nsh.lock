@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "libretv-native",
+      "version": "0.1.0",
+      "path": "ext/libretv-native",
+      "module": "libretv-native"
+    }
+  ]
+}

@@ -1,0 +1,165 @@
+import { Scroll, Text, View, computed, effect, signal } from "nsh";
+import {
+  clearWatchHistory,
+  history,
+  navigate,
+  playHistoryRecord,
+} from "../store";
+import { createPageMotion } from "../motion";
+import {
+  Badge,
+  Button,
+  Empty,
+  Input,
+  ProgressBar,
+  Surface,
+  Tab,
+  Tabs,
+  confirmAction,
+  showToast,
+} from "../ui";
+import { PosterImage } from "../components/PosterImage";
+import { formatTimecode } from "../components/PlayerViewport";
+
+/** Watch history page with resume playback, completion filtering, and safe batch clearing. */
+export function HistoryPage() {
+  const pageMotion = createPageMotion();
+  const filterMode = signal<"all" | "unfinished">("all");
+  const query = signal("");
+
+  effect(() => {
+    void pageMotion.play("fadeInUp", { duration: 220 });
+  });
+
+  const visibleRecords = computed(() => {
+    const q = query().trim().toLowerCase();
+    return history().filter((rec) => {
+      if (filterMode() === "unfinished" && rec.positionSec >= rec.durationSec * 0.92) {
+        return false;
+      }
+      if (q && !rec.title.toLowerCase().includes(q) && !rec.sourceName.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  });
+
+  const handleClearAll = async () => {
+    const ok = await confirmAction({
+      title: "清空全部观看历史？",
+      description: "清空后将移除本地保存的播放进度记录。",
+      confirmLabel: "清空",
+      destructive: true,
+    });
+    if (ok) {
+      clearWatchHistory();
+      showToast("已清空观看历史", { tone: "info" });
+    }
+  };
+
+  return (
+    <Scroll class="flex-1 w-full bg-background" style={pageMotion.style}>
+      <View class="mx-auto w-full max-w-6xl gap-6 px-8 pb-12 pt-16">
+        <View class="flex-row flex-wrap items-center justify-between gap-4">
+          <View class="flex-row items-center gap-3">
+            <Text class="text-xl font-bold tracking-tight text-foreground">观看历史</Text>
+            <Badge label={`${history().length} 条`} />
+          </View>
+
+          <View class="flex-row items-center gap-2.5">
+            <Tabs variant="pill">
+              <Tab selected={filterMode() === "all"} onPress={() => filterMode.set("all")}>
+                全部
+              </Tab>
+              <Tab
+                selected={filterMode() === "unfinished"}
+                onPress={() => filterMode.set("unfinished")}
+              >
+                未看完
+              </Tab>
+            </Tabs>
+
+            <Input
+              value={query()}
+              onChange={(v) => query.set(v)}
+              placeholder="搜索历史..."
+              leadingIcon="search"
+              clearable
+              pill
+              class="w-56"
+            />
+
+            <Button
+              variant="outline"
+              pill
+              size="sm"
+              icon="trash"
+              disabled={history().length === 0}
+              testID="history-clear-btn"
+              onPress={() => void handleClearAll()}
+            >
+              清空
+            </Button>
+          </View>
+        </View>
+
+        <If
+          when={visibleRecords().length > 0}
+          else={
+            <Empty
+              icon="history"
+              title="暂无观看记录"
+              description="开始观看任何影视作品后，客户端会自动保存精确到秒的断点进度。"
+              actionLabel="去发现好片"
+              onAction={() => navigate("discover")}
+            />
+          }
+        >
+          <View class="flex-row flex-wrap gap-4">
+            {visibleRecords().map((rec) => {
+              const pct =
+                rec.durationSec > 0
+                  ? Math.min(100, Math.round((rec.positionSec / rec.durationSec) * 100))
+                  : 0;
+              return (
+                <Surface class="w-full md:w-[48%] gap-3">
+                  <View class="flex-row items-center gap-3.5">
+                    <PosterImage
+                      src={rec.poster}
+                      title={rec.title}
+                      class="h-20 w-32 rounded-(--radius) border border-border shrink-0"
+                    />
+                    <View class="flex-1 gap-1.5">
+                      <Text class="line-clamp-1 text-sm font-semibold text-foreground">
+                        {rec.title}
+                      </Text>
+                      <Text class="line-clamp-1 text-xs text-muted-foreground">
+                        {`${rec.episodeTitle} · ${formatTimecode(rec.positionSec)} / ${formatTimecode(
+                          rec.durationSec,
+                        )}`}
+                      </Text>
+                      <Text class="line-clamp-1 text-xs text-muted-foreground">
+                        {rec.sourceName}
+                      </Text>
+                    </View>
+                    <Button
+                      variant="primary"
+                      pill
+                      size="sm"
+                      icon="play"
+                      testID={`history-resume-${rec.id}`}
+                      onPress={() => playHistoryRecord(rec)}
+                    >
+                      续播
+                    </Button>
+                  </View>
+                  <ProgressBar value={pct} heightClass="h-1" />
+                </Surface>
+              );
+            })}
+          </View>
+        </If>
+      </View>
+    </Scroll>
+  );
+}

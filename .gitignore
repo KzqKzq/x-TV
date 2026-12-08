@@ -1,0 +1,10 @@
+# NSH generated files & build outputs
+.nsh/
+target/
+**/target/
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.log
+downloads/

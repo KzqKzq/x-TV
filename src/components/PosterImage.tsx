@@ -1,0 +1,41 @@
+import { Image, Text, View, effect, signal } from "nsh";
+import { buildProxiedImageUrl } from "../services/nativeBridge";
+import { Icon } from "../ui";
+
+/** Cinema poster cover with Rust anti-hotlink proxy support and clean monochrome fallback. */
+export function PosterImage(props: {
+  src?: string;
+  title: string;
+  class?: string;
+}) {
+  const failed = signal(false);
+  const resolvedSrc = () => buildProxiedImageUrl(props.src);
+  effect(() => {
+    resolvedSrc();
+    failed.set(false);
+  });
+
+  return (
+    <View class={`relative overflow-hidden bg-muted ${props.class ?? ""}`}>
+      <If
+        when={Boolean(resolvedSrc()) && !failed()}
+        else={
+          <View class="size-full items-center justify-center bg-gradient-to-b from-muted to-background p-3">
+            <View class="size-9 items-center justify-center rounded-full border border-border bg-card">
+              <Icon name="film" size={16} color="muted-foreground" />
+            </View>
+            <Text class="mt-2 line-clamp-2 text-center text-xs font-medium text-muted-foreground">
+              {props.title}
+            </Text>
+          </View>
+        }
+      >
+        <Image
+          src={resolvedSrc()!}
+          onError={() => failed.set(true)}
+          class="size-full object-cover"
+        />
+      </If>
+    </View>
+  );
+}
