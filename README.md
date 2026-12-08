@@ -6,6 +6,37 @@
 
 ---
 
+## 界面预览
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/discover.jpg" alt="探索发现页" />
+      <br />
+      <sub><b>探索发现</b> · 高清 Hero 海报、继续观看与悬浮液态玻璃导航</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/search.jpg" alt="全网片源聚合搜索" />
+      <br />
+      <sub><b>聚合搜索</b> · 多源 CMS 并发检索、自动去重与片源聚合</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/history.png" alt="观看历史" />
+      <br />
+      <sub><b>观看历史</b> · 秒级断点续播记录与快捷筛选</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/settings.jpg" alt="设置与片源管理" />
+      <br />
+      <sub><b>设置与片源管理</b> · 主题切换、广告过滤、订阅导入与批量探活</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## 核心特性
 
 ### 1. 视觉与原生交互体验
