@@ -1,6 +1,11 @@
 # x-TV (LibreTV Windows Desktop Client)
 
-基于 [Longbridge NSH (Native Shell)](https://nsh.dev/) 与 Rust 构建的原生 Windows 桌面端影视客户端，兼容 [LibreSpark/LibreTV](https://github.com/LibreSpark/LibreTV) 生态接口与订阅格式。
+基于 [Longbridge NSH (Native Shell)](https://nsh.dev/) 与 Rust 构建的桌面端影视客户端，兼容 [LibreSpark/LibreTV](https://github.com/LibreSpark/LibreTV) 生态接口与订阅格式。
+
+> [!NOTE]
+> - **开发状态**：本项目目前处于早期测试阶段，尚未完成全部功能的完整验证，可能存在不稳定或未完善之处，欢迎提 Issue 交流反馈。
+> - **平台支持**：当前仅支持 **Windows**，后续计划适配并支持 **macOS**。
+> - **使用说明**：本项目仅用于技术学习与开源交流，客户端本身不内置、不存储任何影视或直播片源，所有订阅与接口均需用户自行配置并遵守当地法律法规。
 
 ---
 
