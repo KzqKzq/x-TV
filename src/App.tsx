@@ -1,9 +1,13 @@
-import { View, cleanup, colorScheme, keymap } from "nsh";
+import { View, cleanup, colorScheme, computed, effect, keymap } from "nsh";
+import { currentWindow, type WindowMode } from "nsh/desktop";
 import {
   activeRoute,
+  applyThemePreference,
   initStore,
   jumpPreviousLiveChannel,
   navigate,
+  playerSession,
+  settings,
   stepLiveChannel,
 } from "./store";
 import { FloatingNav } from "./components/FloatingNav";
@@ -20,6 +24,22 @@ import { Toaster } from "./ui";
 /** Root desktop view rendered inside Window; reusable directly in headless `nsh test` suites. */
 export function LibreTvRoot() {
   void initStore();
+  effect(() => applyThemePreference(settings().themeMode));
+  const win = currentWindow();
+  const fullscreen = computed(() => win.state()?.mode === "fullScreen");
+  let previousMode: WindowMode = "normal";
+  const toggleFullscreen = () => {
+    if (fullscreen()) win.setMode(previousMode);
+    else {
+      previousMode = win.state()?.mode === "maximized" ? "maximized" : "normal";
+      win.setMode("fullScreen");
+    }
+  };
+  const exitFullscreen = () => {
+    if (fullscreen()) win.setMode(previousMode);
+  };
+  // NSH reserves F11 for its native fullscreen action; binding it throws on Windows.
+  const unbindEscape = keymap.bind("Escape", exitFullscreen);
 
   // Global keyboard shortcuts matching LibreTV Windows UX specification
   const unbindSearch = keymap.bind("Mod+k", () => navigate("search"));
@@ -38,6 +58,7 @@ export function LibreTvRoot() {
     unbindPrevCh();
     unbindNextCh();
     unbindBackCh();
+    unbindEscape();
   });
 
   return (
@@ -62,10 +83,10 @@ export function LibreTvRoot() {
           <SearchPage />
         </If>
         <If when={activeRoute() === "player"}>
-          <PlayerPage />
+          <PlayerPage fullscreen={fullscreen()} onToggleFullscreen={toggleFullscreen} onExitFullscreen={exitFullscreen} />
         </If>
         <If when={activeRoute() === "live"}>
-          <LivePage />
+          <LivePage fullscreen={fullscreen()} onToggleFullscreen={toggleFullscreen} onExitFullscreen={exitFullscreen} />
         </If>
         <If when={activeRoute() === "history"}>
           <HistoryPage />
@@ -79,7 +100,7 @@ export function LibreTvRoot() {
       </View>
 
       {/* Top floating Apple Liquid Glass navigation capsule */}
-      <View class="absolute inset-x-0 top-0 z-30">
+      <View class="absolute inset-x-0 top-0 z-30" style={{ display: fullscreen() || (activeRoute() === "player" && Boolean(playerSession())) ? "none" : "flex" }}>
         <FloatingNav />
       </View>
 

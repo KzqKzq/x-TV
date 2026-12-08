@@ -18,7 +18,7 @@ export function Tabs(props: {
   style?: ViewStyle;
   children?: JSX.Element;
 }) {
-  const variant = () => props.variant ?? "pill";
+  const variant = () => props.variant === "pill" || !props.variant ? "glass" : props.variant;
   const rootClass = () => {
     switch (variant()) {
       case "glass":
@@ -26,7 +26,7 @@ export function Tabs(props: {
       case "underline":
         return "flex-row items-center gap-4 border-b border-border";
       default:
-        return "flex-row self-start items-center gap-1 rounded-full bg-muted p-1";
+        return "flex-row self-start items-center gap-1 rounded-full p-1";
     }
   };
   const indicatorClass = () => {
@@ -69,6 +69,7 @@ export function Tab(props: {
   tone?: "solid" | "glass";
   disabled?: boolean;
   icon?: IconName;
+  iconSize?: number;
   onPress: () => void;
   accessibilityLabel?: string;
   testID?: string;
@@ -90,10 +91,10 @@ export function Tab(props: {
         {(name) => (
           <Icon
             name={name()}
-            size={14}
+            size={props.iconSize ?? 16}
             color={
               props.selected
-                ? props.tone === "glass" ? "foreground" : "primary-foreground"
+                ? "foreground"
                 : props.tone === "glass" ? "foreground" : "muted-foreground"
             }
           />
@@ -103,7 +104,7 @@ export function Tab(props: {
         <Text
           class={`text-xs font-medium ${
             props.selected
-              ? `font-semibold ${props.tone === "glass" ? "text-foreground" : "text-primary-foreground"}`
+              ? "font-semibold text-foreground"
               : "text-muted-foreground group-hover:text-foreground"
           }`}
         >

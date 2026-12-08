@@ -1,4 +1,4 @@
-import { Image, Scroll, Text, View, computed, createMotion, effect, signal } from "nsh";
+import { Image, Scroll, Text, View, cleanup, computed, createMotion, effect, signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { DiscoverCard, DiscoverCategory, RecommendationSource } from "../types";
 import {
@@ -6,6 +6,8 @@ import {
   activeDiscoverFeed,
   discoverItems,
   discoverLoading,
+  discoverFeedStatus,
+  discoverUpdatedAt,
   heroIndex,
   history,
   loadDiscoverFeed,
@@ -19,6 +21,7 @@ import { Badge, Button, Empty, Icon, ProgressBar, Skeleton, Tab, Tabs } from "..
 import { buildProxiedImageUrl } from "../services/nativeBridge";
 import { PosterImage } from "../components/PosterImage";
 import { formatTimecode } from "../components/PlayerViewport";
+import { DISCOVER_REFRESH_MS } from "../services/recommend";
 
 const FEEDS: Array<{ id: RecommendationSource; label: string }> = [
   { id: "douban", label: "豆瓣推荐" },
@@ -36,6 +39,18 @@ const CATEGORIES: Array<{ id: DiscoverCategory; label: string }> = [
 
 /** Immersive borderless Discover page with monochrome Liquid Glass Hero, Continue Watching, and staggered poster grid. */
 export function DiscoverPage() {
+  if (discoverUpdatedAt() && Date.now() - discoverUpdatedAt() >= DISCOVER_REFRESH_MS && !discoverLoading()) {
+    void loadDiscoverFeed(undefined, undefined, true);
+  }
+  // Refresh only while Discover is mounted; clear timers on navigation.
+  const refreshTimer = setInterval(() => {
+    if (!discoverLoading()) void loadDiscoverFeed(undefined, undefined, true);
+  }, DISCOVER_REFRESH_MS);
+  const heroTimer = setInterval(() => {
+    const count = Math.min(4, discoverItems().length);
+    if (count > 1 && !discoverLoading()) heroIndex.set((heroIndex() + 1) % count);
+  }, 8000);
+  cleanup(() => { clearInterval(refreshTimer); clearInterval(heroTimer); });
   const pageMotion = createPageMotion();
   const cardMotions = Array.from({ length: 12 }, () =>
     createMotion({ initial: { opacity: 0, translateY: 14 } }),
@@ -64,7 +79,7 @@ export function DiscoverPage() {
   });
 
   return (
-    <Scroll class="flex-1 w-full bg-background" style={pageMotion.style}>
+    <Scroll class="flex-1 w-full" style={pageMotion.style}>
       <View class="pb-12">
         {/* Full-bleed borderless Hero Banner */}
         <If when={activeHero()}>
@@ -82,7 +97,7 @@ export function DiscoverPage() {
               <View class="absolute inset-0 bg-gradient-to-t from-background via-background/30 to-transparent" />
               <View class="absolute inset-0 bg-gradient-to-r from-background/85 via-background/30 to-transparent" />
 
-              <View class="relative z-10 h-full justify-end px-8 pb-6 pt-16">
+              <View class="relative z-10 h-full justify-end px-8 pb-6 pt-24">
                 <View class="flex-row items-end justify-between gap-6">
                   <View class="max-w-xl gap-2.5">
                     <View class="flex-row items-center gap-2">
@@ -204,6 +219,14 @@ export function DiscoverPage() {
 
           {/* Feed & Category Filter Row */}
           <View class="gap-4">
+            <View class="flex-row items-center justify-between gap-3">
+              <Text class="text-xs text-muted-foreground" testID="discover-feed-status">
+                {discoverFeedStatus() === "fallback"
+                  ? "网络推荐暂不可用 · 正在展示离线精选 · 每 10 分钟重试"
+                  : `${discoverFeedStatus() === "cached" ? "网络暂不可用 · 保留上次推荐" : "每 10 分钟自动更新"} · ${new Date(discoverUpdatedAt()).toLocaleTimeString()} 更新`}
+              </Text>
+              <Button variant="glass" pill icon="refresh" loading={discoverLoading()} testID="discover-refresh" onPress={() => void loadDiscoverFeed(undefined, undefined, true)}>换一批</Button>
+            </View>
             <View class="flex-row flex-wrap items-center justify-between gap-3">
               <Tabs variant="pill" accessibilityLabel="推荐数据源">
                 {FEEDS.map((f) => (

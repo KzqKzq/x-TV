@@ -1,12 +1,14 @@
-import { Text, View, WebView, effect, type WebViewRef } from "nsh";
+import { Text, View, WebView, effect, signal, type WebViewRef } from "nsh";
 import { buildCinemaPlayerHtml } from "../services/playerHtml";
 import { Icon } from "../ui";
 
 export interface PlayerBridgeEvent {
-  type: "loaded" | "timeupdate" | "state" | "ended" | "resolution" | "error";
+  type: "loaded" | "timeupdate" | "state" | "ended" | "resolution" | "error" | "fullscreen" | "exitFullscreen" | "audio";
   currentTime?: number;
   duration?: number;
   paused?: boolean;
+  muted?: boolean;
+  volume?: number;
   width?: number;
   height?: number;
   message?: string;
@@ -48,6 +50,7 @@ export function PlayerViewport(props: {
   volume?: number;
   boostPercent?: number;
   muted?: boolean;
+  fullscreen?: boolean;
   emptyLabel?: string;
   onEvent?: (ev: PlayerBridgeEvent) => void;
   onReadyHandle?: (handle: PlayerBridgeHandle) => void;
@@ -55,7 +58,7 @@ export function PlayerViewport(props: {
   class?: string;
 }) {
   let webRef: WebViewRef | null = null;
-  let ready = false;
+  const ready = signal(false);
   let lastLoadedUrl = "";
 
   const runCmd = (js: string) => {
@@ -68,8 +71,9 @@ export function PlayerViewport(props: {
 
   const loadCurrent = () => {
     const url = props.streamUrl;
-    if (!url || !ready) return;
+    if (!url || !ready()) return;
     lastLoadedUrl = url;
+    runCmd(`window.__libretv&&window.__libretv.setFullscreen(${Boolean(props.fullscreen)});`);
     runCmd(
       `window.__libretv&&window.__libretv.load(${JSON.stringify(url)},${props.startSec ?? 0},${Boolean(
         props.isLive,
@@ -99,22 +103,25 @@ export function PlayerViewport(props: {
 
   effect(() => {
     const url = props.streamUrl;
-    if (ready && url && url !== lastLoadedUrl) {
+    if (ready() && url && url !== lastLoadedUrl) {
       loadCurrent();
     }
   });
 
   effect(() => {
-    if (ready && props.rate !== undefined) handle.setRate(props.rate);
+    if (ready() && props.rate !== undefined) handle.setRate(props.rate);
   });
   effect(() => {
-    if (ready && props.volume !== undefined) handle.setVolume(props.volume);
+    if (ready() && props.volume !== undefined) handle.setVolume(props.volume);
   });
   effect(() => {
-    if (ready && props.boostPercent !== undefined) handle.setBoost(props.boostPercent);
+    if (ready() && props.boostPercent !== undefined) handle.setBoost(props.boostPercent);
   });
   effect(() => {
-    if (ready && props.muted !== undefined) handle.setMuted(props.muted);
+    if (ready() && props.muted !== undefined) handle.setMuted(props.muted);
+  });
+  effect(() => {
+    if (ready()) runCmd(`window.__libretv&&window.__libretv.setFullscreen(${Boolean(props.fullscreen)});`);
   });
 
   return (
@@ -137,7 +144,7 @@ export function PlayerViewport(props: {
           html={PLAYER_HTML}
           class="size-full bg-stage"
           onLoad={() => {
-            ready = true;
+            ready.set(true);
             props.onReadyHandle?.(handle);
             loadCurrent();
           }}

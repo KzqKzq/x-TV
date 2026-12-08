@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="body" x2=".8" y2="1"><stop stop-color="#484d55"/><stop offset=".48" stop-color="#1e2127"/><stop offset="1" stop-color="#101114"/></linearGradient>
+    <linearGradient id="rim" x2="1" y2="1"><stop stop-color="#fff" stop-opacity=".9"/><stop offset=".5" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity=".4"/></linearGradient>
+    <linearGradient id="mark" x2=".7" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#b9c2ce"/></linearGradient>
+  </defs>
+  <rect x="48" y="48" width="928" height="928" rx="224" fill="url(#body)"/>
+  <rect x="60" y="60" width="904" height="904" rx="212" fill="none" stroke="url(#rim)" stroke-width="5"/>
+  <rect x="168" y="216" width="688" height="548" rx="132" fill="#fff" fill-opacity=".035" stroke="url(#rim)" stroke-width="16"/>
+  <path d="M310 354 466 626M466 354 310 626" fill="none" stroke="url(#mark)" stroke-width="64" stroke-linecap="round"/>
+  <path d="M584 370Q572 362 572 380V600Q572 618 588 608L748 502Q764 490 748 478Z" fill="url(#mark)"/>
+  <rect x="424" y="824" width="176" height="16" rx="8" fill="#fff" fill-opacity=".7"/>
+</svg>

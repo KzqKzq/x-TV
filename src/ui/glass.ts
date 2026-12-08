@@ -20,21 +20,18 @@ export function glassStyle(strength: GlassStrength = "regular", pill = false): V
 
   if (dark) {
     return {
-      backgroundColor: `rgba(255,255,255,${tint})`,
-      backdropFilter: `blur(${blur}px) saturate(170%) brightness(1.15)`,
+      backgroundColor: `rgba(18,20,24,${strength === "strong" ? 0.94 : strength === "clear" ? 0.72 : 0.86})`,
+      backdropFilter: `blur(${blur}px) saturate(120%)`,
       backgroundImage:
-        "linear-gradient(135deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.03) 38%, rgba(255,255,255,0.0) 62%, rgba(255,255,255,0.1) 100%)",
+        "linear-gradient(135deg, rgba(255,255,255,0.06), rgba(255,255,255,0.01) 55%, rgba(255,255,255,0.025))",
       borderWidth: 1,
-      borderTopColor: "rgba(255,255,255,0.45)",
-      borderLeftColor: "rgba(255,255,255,0.3)",
+      borderTopColor: "rgba(255,255,255,0.18)",
+      borderLeftColor: "rgba(255,255,255,0.12)",
       borderRightColor: "rgba(255,255,255,0.1)",
       borderBottomColor: "rgba(255,255,255,0.08)",
       boxShadow: [
-        "inset 0 1px 0.5px rgba(255,255,255,0.55)",
-        "inset 0 -1px 1px rgba(255,255,255,0.08)",
-        "inset 0 0 18px rgba(255,255,255,0.07)",
-        "0 12px 36px rgba(0,0,0,0.55)",
-        "0 2px 6px rgba(0,0,0,0.35)",
+        "inset 0 1px 0 rgba(255,255,255,0.05)",
+        "0 8px 24px rgba(0,0,0,0.3)",
       ].join(", "),
       ...(pill ? { borderRadius: 9999 } : {}),
     };

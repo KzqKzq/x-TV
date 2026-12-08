@@ -85,8 +85,8 @@ export function SettingsPage() {
   };
 
   return (
-    <Scroll class="flex-1 w-full bg-background" style={pageMotion.style}>
-      <View class="mx-auto w-full max-w-6xl gap-6 px-8 pb-12 pt-16">
+    <Scroll class="flex-1 w-full" style={pageMotion.style}>
+      <View class="mx-auto w-full max-w-6xl gap-6 px-8 pb-12 pt-24">
         <Text class="text-xl font-bold tracking-tight text-foreground">设置与片源管理</Text>
 
         {/* Preferences + Dual Server Sync */}

@@ -20,13 +20,13 @@ export const SPRING = {
 export const MOTION_CLASS = {
   controlHover: "transition-colors duration-120 ease-out motion-reduce:transition-none",
   controlPress:
-    "transition-all duration-180 ease-out active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100",
+    "transition-colors duration-180 ease-out motion-reduce:transition-none",
   cardHover:
-    "transition-all duration-240 ease-out active:scale-[0.985] motion-reduce:transition-none motion-reduce:active:scale-100",
+    "transition-colors duration-240 ease-out motion-reduce:transition-none",
   iconButtonPress:
-    "transition-all duration-180 ease-out active:scale-[0.94] motion-reduce:transition-none motion-reduce:active:scale-100",
-  popupStarting: "opacity-0 scale-95 -translate-y-1",
-  popupEnding: "opacity-0 scale-95",
+    "transition-colors duration-180 ease-out motion-reduce:transition-none",
+  popupStarting: "opacity-0 -translate-y-1",
+  popupEnding: "opacity-0",
 } as const;
 
 /** Returns duration in ms or 0 when the system asks for reduced motion. */

@@ -3,6 +3,54 @@ import { parsePlayUrlEpisodes, groupSearchResults } from "./src/services/cms";
 import { parseM3uPlaylist, parseXmltvEpg, exportChannelsToM3u } from "./src/services/live";
 import { parseSubscriptionPayload } from "./src/services/subscription";
 import { resetStoreForTest } from "./src/store";
+import { CURATED_DISCOVER_CATALOG, mixDiscoverCards, filterCuratedCatalog } from "./src/services/recommend";
+
+test("Discover refresh bypasses cache and the ten minute timer stops off-page", async () => {
+  let requests = 0;
+  const app = await open("./App.tsx", {
+    width: 1240, height: 800, platform: "windows", clock: {},
+    modules: { "libretv-native": {
+      "LibreTvNative.httpGet": () => {
+        requests++;
+        return JSON.stringify({ subjects: [{ id: String(requests), title: `推荐第${requests}批`, rate: "9.0" }] });
+      },
+    } },
+  });
+  await app.waitFor("text:推荐第1批");
+  await app.press("id:discover-refresh");
+  await app.waitFor("text:推荐第2批");
+  await app.clock!.runFor(600_000);
+  await app.waitFor("text:推荐第3批");
+  await app.press("id:nav-tab-settings");
+  const before = requests;
+  await app.clock!.runFor(600_000);
+  expect(requests).toBe(before);
+});
+
+test("player has an immersive shell, a fullscreen action and a way back", async () => {
+  const app = await open("./App.tsx", {
+    width: 960, height: 640, platform: "windows",
+    storage: { "libretv.desktop.state.v1": JSON.stringify({ settings: { themeMode: "light" }, history: [{
+      id: "local-test", title: "播放器测试", sourceId: "local", sourceName: "本地测试",
+      vodId: "1", episodeIndex: 0, episodeTitle: "正片", totalEpisodes: 1,
+      positionSec: 30, durationSec: 120, updatedAt: Date.now(), streamUrl: "https://example.test/video.mp4",
+    }] }) },
+  });
+  await app.press("id:nav-tab-history");
+  await app.press("id:history-resume-local-test");
+  await app.waitFor("id:cinema-player-viewport");
+  expect(app.shows("id:nav-tab-discover")).toBe(false);
+  expect(app.shows("id:player-fullscreen")).toBe(true);
+  expect(app.viewStyle("id:player-shell")?.backgroundColor).toBe("#0a0a0cff");
+  expect(app.texts()).toContain("选集与片源");
+  expect(app.texts().includes("共 1 集")).toBe(false);
+  await app.press("id:player-toggle-sidebar");
+  expect(app.texts()).toContain("共 1 集");
+  expect(app.spanStyle("text:共 1 集").color).toBe("#f5f5f7ff");
+  await app.press("id:player-back");
+  expect(app.shows("id:nav-tab-discover")).toBe(true);
+  expect(app.spanStyle("text:探索").color).toBe("#1d1d1fff");
+});
 
 test("renders Discover monochrome Liquid Glass shell and navigates all tabs", async () => {
   resetStoreForTest();
@@ -14,6 +62,7 @@ test("renders Discover monochrome Liquid Glass shell and navigates all tabs", as
   // Discover hero and curated feed render cleanly without brand badge clutter
   expect(app.texts()).toContain("探索");
   expect(app.texts()).toContain("豆瓣推荐");
+  expect(app.texts()).toContain("换一批");
 
   // Switch feed tab to Bangumi
   await app.press("id:feed-tab-bangumi");
@@ -41,6 +90,18 @@ test("renders Discover monochrome Liquid Glass shell and navigates all tabs", as
   await app.press("id:nav-tab-settings");
   await app.waitFor("text:设置与片源管理");
   expect(app.texts()).toContain("非凡影视");
+});
+
+test("recommendations deduplicate, limit results and replace the lead item", () => {
+  const pool = CURATED_DISCOVER_CATALOG;
+  const mixed = mixDiscoverCards([...pool, ...pool], pool[0].id);
+  expect(mixed.length).toBe(pool.length);
+  expect(new Set(mixed.map((item) => item.id)).size).toBe(pool.length);
+  expect(mixed[0].id === pool[0].id).toBe(false);
+  expect(mixDiscoverCards([]).length).toBe(0);
+  expect(mixDiscoverCards([pool[0]], pool[0].id)[0].id).toBe(pool[0].id);
+  expect(filterCuratedCatalog("douban", "tv").every((item) => item.category === "tv")).toBe(true);
+  expect(mixDiscoverCards(Array.from({ length: 60 }, (_, i) => ({ ...pool[0], id: String(i) }))).length).toBe(18);
 });
 
 test("opens DetailSheet from Discover hero CTA and closes cleanly", async () => {

@@ -58,8 +58,8 @@ export function HistoryPage() {
   };
 
   return (
-    <Scroll class="flex-1 w-full bg-background" style={pageMotion.style}>
-      <View class="mx-auto w-full max-w-6xl gap-6 px-8 pb-12 pt-16">
+    <Scroll class="flex-1 w-full" style={pageMotion.style}>
+      <View class="mx-auto w-full max-w-6xl gap-6 px-8 pb-12 pt-24">
         <View class="flex-row flex-wrap items-center justify-between gap-4">
           <View class="flex-row items-center gap-3">
             <Text class="text-xl font-bold tracking-tight text-foreground">观看历史</Text>

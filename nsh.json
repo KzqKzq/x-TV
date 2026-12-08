@@ -3,6 +3,7 @@
   "id": "org.librespark.libretv.desktop",
   "version": "0.1.0",
   "build": 1,
+  "icon": "assets/icon.png",
   "nsh": ">=0.8",
   "theme": "theme.json",
   "appearance": "system",
@@ -12,7 +13,7 @@
     "defaultSize": { "width": 1240, "height": 800 },
     "defaultPosition": "center",
     "minSize": { "width": 960, "height": 640 },
-    "titleBar": { "style": "hidden", "height": 56 },
+    "titleBar": { "style": "hidden", "height": 80 },
     "restoreBounds": true
   },
   "application": {

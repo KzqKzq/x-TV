@@ -3,6 +3,7 @@ import { Select as BaseSelect, type SelectItem } from "nsh/base";
 import { MOTION_CLASS } from "../motion";
 import { glassStyle } from "./glass";
 import { Icon } from "./Icon";
+import { LiquidGlassBackdrop } from "./LiquidGlass";
 
 export type { SelectItem };
 
@@ -46,10 +47,11 @@ export function Select(props: {
       groupClass="px-2.5 py-1 text-xs font-semibold text-muted-foreground"
       trigger={
         <View
-          class={`h-9 flex-row items-center justify-between gap-2 rounded-(--radius) border border-input bg-card px-3 hover:bg-muted/50 ${
+          class={`relative h-9 flex-row items-center justify-between gap-2 rounded-(--radius) px-3 hover:bg-muted/50 ${
             MOTION_CLASS.controlHover
           } ${props.class ?? ""}`}
         >
+          <LiquidGlassBackdrop radius={10} strength="strong" />
           <Text
             class={`line-clamp-1 text-sm ${props.value ? "text-foreground" : "text-muted-foreground"}`}
           >

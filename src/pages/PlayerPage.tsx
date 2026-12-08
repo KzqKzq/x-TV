@@ -1,4 +1,5 @@
 import { Scroll, Text, View, computed, effect, signal } from "nsh";
+import { currentWindow } from "nsh/desktop";
 import {
   enqueueDownload,
   navigate,
@@ -43,7 +44,8 @@ const SPEED_RATES = [0.75, 1.0, 1.25, 1.5, 2.0];
  * Cinema Theater Player page following Windows WebView2 HWND Z-order rules:
  * Video stage is bordered by native HUD bar at bottom and docked right sidebar (no floating overlay clipping WebView2).
  */
-export function PlayerPage() {
+export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () => void; onExitFullscreen: () => void }) {
+  const win = currentWindow();
   const pageMotion = createPageMotion();
   const isPlaying = signal(true);
   const isMuted = signal(false);
@@ -97,7 +99,14 @@ export function PlayerPage() {
   });
 
   const handleBridgeEvent = (ev: PlayerBridgeEvent) => {
-    if (ev.type === "loaded") {
+    if (ev.type === "fullscreen") {
+      props.onToggleFullscreen();
+    } else if (ev.type === "exitFullscreen") {
+      props.onExitFullscreen();
+    } else if (ev.type === "audio") {
+      isMuted.set(Boolean(ev.muted));
+      if (ev.volume !== undefined) volume.set(ev.volume);
+    } else if (ev.type === "loaded") {
       if (ev.duration && ev.duration > 0) durationSec.set(ev.duration);
       if (ev.width && ev.height) resolutionLabel.set(`${ev.height}P`);
       skippedIntroOnce = false;
@@ -160,7 +169,7 @@ export function PlayerPage() {
   };
 
   return (
-    <View class="flex-1 w-full bg-background pt-14" style={pageMotion.style}>
+    <View testID="player-shell" class={`flex-1 w-full bg-background ${playerSession() ? "" : "pt-20"}`}>
       <If
         when={playerSession()}
         else={
@@ -180,9 +189,10 @@ export function PlayerPage() {
             {/* Left Stage + Native Transport HUD Bar */}
             <View class="flex-1 flex-col bg-stage">
               {/* Header meta bar above WebView2 */}
-              <View class="flex-row items-center justify-between border-b border-border/30 bg-stage px-5 py-2.5">
-                <View class="flex-row items-center gap-2.5">
-                  <Text class="text-sm font-semibold text-stage-foreground">
+              <View desktop={{ windowDrag: true }} class="h-14 flex-row items-center justify-between border-b border-border/30 bg-stage px-3" style={{ display: props.fullscreen ? "none" : "flex", paddingRight: win.titleBar().right + 12 }}>
+                <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                  <IconButton icon="chevronLeft" variant="glass" pill size="md" accessibilityLabel="返回探索" testID="player-back" onPress={() => navigate("discover")} />
+                  <Text class="min-w-0 flex-1 line-clamp-1 text-sm font-semibold text-stage-foreground">
                     {sess().title}
                   </Text>
                   <Badge variant="neutral" label={currentEpisode()?.title ?? "正片"} />
@@ -191,11 +201,12 @@ export function PlayerPage() {
                     {(res) => <Badge variant="primary" label={res()} />}
                   </If>
                   <If when={settings().adFilterEnabled}>
-                    <Badge variant="success" label="HLS 去广告拦截已开启" />
+                    <Badge variant="success" label="去广告" />
                   </If>
                 </View>
 
-                <View class="flex-row items-center gap-1.5">
+                <View class="shrink-0 flex-row items-center gap-1.5">
+                  <IconButton icon="maximize" variant="glass" pill accessibilityLabel="全屏播放 (F11)" testID="player-header-fullscreen" onPress={props.onToggleFullscreen} />
                   <Button
                     size="xs"
                     pill
@@ -209,6 +220,11 @@ export function PlayerPage() {
                   >
                     {playerSidebarOpen() ? "收起侧栏" : "选集与片源"}
                   </Button>
+                  <If when={win.titleBar().right === 0}>
+                    <IconButton icon="minus" size="sm" accessibilityLabel="最小化窗口" onPress={() => win.minimize()} />
+                    <IconButton icon="maximize" size="sm" accessibilityLabel="最大化或还原窗口" onPress={() => win.setMode(win.state()?.mode === "maximized" ? "normal" : "maximized")} />
+                    <IconButton icon="x" size="sm" accessibilityLabel="关闭窗口" onPress={() => win.close()} />
+                  </If>
                 </View>
               </View>
 
@@ -220,6 +236,7 @@ export function PlayerPage() {
                 volume={volume()}
                 boostPercent={boostPct()}
                 muted={isMuted()}
+                fullscreen={props.fullscreen}
                 onReadyHandle={(h) => {
                   bridge = h;
                 }}
@@ -229,7 +246,7 @@ export function PlayerPage() {
               />
 
               {/* Native Liquid Glass Transport Controls Strip docked below stage */}
-              <View class="border-t border-glass-rim/15 bg-card px-5 py-3">
+              <View class="px-3 py-2" style={{ display: props.fullscreen ? "none" : "flex" }}>
                 <GlassSurface class="gap-2.5 px-4 py-3">
                   {/* Seek Scrubber */}
                   <View class="flex-row items-center gap-3">
@@ -257,8 +274,8 @@ export function PlayerPage() {
                   </View>
 
                   {/* Controls row */}
-                  <View class="flex-row items-center justify-between">
-                    <View class="flex-row items-center gap-1.5">
+                  <View class="flex-row flex-wrap items-center justify-between gap-2">
+                    <View class="flex-row flex-wrap items-center gap-1.5">
                       <IconButton
                         icon={isPlaying() ? "pause" : "play"}
                         variant="primary"
@@ -323,7 +340,7 @@ export function PlayerPage() {
                     </View>
 
                     {/* Right Audio Boost + Speed + PiP */}
-                    <View class="flex-row items-center gap-3">
+                    <View class="flex-row flex-wrap items-center gap-3">
                       <View class="flex-row items-center gap-1.5">
                         <IconButton
                           icon={isMuted() ? "volumeMute" : "volume"}
@@ -374,6 +391,7 @@ export function PlayerPage() {
                         accessibilityLabel="画中画"
                         onPress={() => bridge?.pip()}
                       />
+                      <IconButton icon="maximize" variant="glass" size="md" pill accessibilityLabel="全屏播放 (F11)" testID="player-fullscreen" onPress={props.onToggleFullscreen} />
                     </View>
                   </View>
                 </GlassSurface>
@@ -381,8 +399,8 @@ export function PlayerPage() {
             </View>
 
             {/* Right Docked Control Drawer (never overlaps WebView2 HWND) */}
-            <If when={playerSidebarOpen()}>
-              <View class="w-80 border-l border-border bg-card">
+            <If when={playerSidebarOpen() && !props.fullscreen}>
+              <GlassSurface class="w-80 border-l border-border pt-14" strength="strong" testID="player-sidebar">
                 <View class="border-b border-border p-3">
                   <Tabs variant="pill" class="w-full justify-between">
                     <Tab
@@ -570,7 +588,7 @@ export function PlayerPage() {
                     </View>
                   </If>
                 </Scroll>
-              </View>
+              </GlassSurface>
             </If>
           </View>
         )}

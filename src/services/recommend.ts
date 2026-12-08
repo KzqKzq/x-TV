@@ -138,8 +138,24 @@ export const CURATED_DISCOVER_CATALOG: DiscoverCard[] = [
   },
 ];
 
-const cache = new Map<string, { at: number; items: DiscoverCard[] }>();
-const CACHE_TTL_MS = 1000 * 60 * 10;
+export interface DiscoverFeedResult {
+  items: DiscoverCard[];
+  origin: "remote" | "cached" | "fallback";
+  updatedAt: number;
+}
+const cache = new Map<string, DiscoverFeedResult>();
+export const DISCOVER_REFRESH_MS = 1000 * 60 * 10;
+
+/** Mix the full pool and avoid repeating the previous lead item on a refresh. */
+export function mixDiscoverCards(items: DiscoverCard[], previousId?: string): DiscoverCard[] {
+  const mixed = Array.from(new Map(items.map((item) => [item.id, item])).values());
+  for (let i = mixed.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [mixed[i], mixed[j]] = [mixed[j], mixed[i]];
+  }
+  if (mixed.length > 1 && mixed[0].id === previousId) mixed.push(mixed.shift()!);
+  return mixed.slice(0, 18);
+}
 
 interface DoubanSubject {
   id: string;
@@ -163,16 +179,17 @@ interface BangumiCalendarDay {
 export async function fetchDiscoverFeed(
   feed: RecommendationSource,
   category: DiscoverCategory,
-): Promise<DiscoverCard[]> {
+  force = false,
+): Promise<DiscoverFeedResult> {
   const key = `${feed}:${category}`;
   const cached = cache.get(key);
-  if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
-    return cached.items;
+  if (!force && cached && Date.now() - cached.updatedAt < DISCOVER_REFRESH_MS) {
+    return cached;
   }
 
   try {
     let remote: DiscoverCard[] = [];
-    if (feed === "douban") {
+    if (feed === "douban" || feed === "hotlist") {
       const type = category === "tv" || category === "variety" || category === "anime" ? "tv" : "movie";
       const tag =
         category === "anime"
@@ -184,19 +201,19 @@ export async function fetchDiscoverFeed(
               : "热门";
       const url = `https://movie.douban.com/j/search_subjects?type=${type}&tag=${encodeURIComponent(
         tag,
-      )}&sort=recommend&page_limit=18&page_start=0`;
+      )}&sort=${feed === "hotlist" ? "rank" : "recommend"}&page_limit=54&page_start=0`;
       const raw = await nativeHttpGet(url, { Referer: "https://movie.douban.com/" }, 7000);
       const parsed = JSON.parse(raw) as { subjects?: DoubanSubject[] };
       remote = (parsed.subjects ?? []).map((s) => ({
         id: `douban-${s.id}`,
         title: s.title,
         subtitle: `豆瓣 · ${category === "all" ? "精选" : tag}`,
-        year: "2024",
+        year: "",
         category: category === "all" ? "movie" : category,
-        rating: s.rate || "8.0",
+        rating: s.rate || "暂无",
         poster: s.cover || "",
         overview: "",
-        sourceFeed: "douban",
+        sourceFeed: feed,
       }));
     } else if (feed === "bangumi") {
       const raw = await nativeHttpGet("https://api.bgm.tv/calendar", {}, 7000);
@@ -210,30 +227,42 @@ export async function fetchDiscoverFeed(
             id: `bgm-${it.id}`,
             title: it.name_cn || it.name,
             subtitle: `Bangumi · ${(it.air_date ?? "").slice(0, 4) || "新番"}`,
-            year: (it.air_date ?? "").slice(0, 4) || "2025",
+            year: (it.air_date ?? "").slice(0, 4),
             category: "anime",
-            rating: it.rating?.score ? it.rating.score.toFixed(1) : "8.2",
+            rating: it.rating?.score ? it.rating.score.toFixed(1) : "暂无",
             poster: it.images?.large || it.images?.common || "",
             overview: it.name_cn && it.name_cn !== it.name ? `原名：${it.name}` : "Bangumi 每日放送新番。",
             sourceFeed: "bangumi",
           });
-          if (remote.length >= 18) break;
         }
-        if (remote.length >= 18) break;
       }
     }
 
     if (remote.length > 0) {
-      cache.set(key, { at: Date.now(), items: remote });
-      return remote;
+      const result: DiscoverFeedResult = {
+        items: mixDiscoverCards(remote, cached?.items[0]?.id),
+        origin: "remote",
+        updatedAt: Date.now(),
+      };
+      cache.set(key, result);
+      return result;
     }
   } catch {
     // Graceful fallback to offline-resilient curated catalog
   }
 
-  const fallback = filterCuratedCatalog(feed, category);
-  cache.set(key, { at: Date.now(), items: fallback });
-  return fallback;
+  if (cached && cached.origin !== "fallback") {
+    const result: DiscoverFeedResult = { ...cached, items: mixDiscoverCards(cached.items, cached.items[0]?.id), origin: "cached" };
+    cache.set(key, result);
+    return result;
+  }
+  const result: DiscoverFeedResult = {
+    items: mixDiscoverCards(filterCuratedCatalog(feed, category), cached?.items[0]?.id),
+    origin: "fallback",
+    updatedAt: 0,
+  };
+  cache.set(key, result);
+  return result;
 }
 
 export function filterCuratedCatalog(

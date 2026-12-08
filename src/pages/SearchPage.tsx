@@ -36,8 +36,8 @@ export function SearchPage() {
   const enabledSourceCount = () => sources().filter((s) => s.enabled).length;
 
   return (
-    <Scroll class="flex-1 w-full bg-background" style={pageMotion.style}>
-      <View class="mx-auto w-full max-w-6xl gap-6 px-8 pb-12 pt-16">
+    <Scroll class="flex-1 w-full" style={pageMotion.style}>
+      <View class="mx-auto w-full max-w-6xl gap-6 px-8 pb-12 pt-24">
         {/* Search header & capsule search bar */}
         <View class="gap-3">
           <View class="flex-row items-center justify-between">

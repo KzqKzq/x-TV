@@ -39,7 +39,7 @@ export function FloatingNav(props: { onFocusSearch?: () => void }) {
   return (
     <View
       desktop={{ windowDrag: true }}
-      class="h-14 w-full flex-row items-center gap-2 pl-4"
+      class="h-20 w-full flex-row items-center gap-2 pl-3"
       style={{ paddingRight: win.titleBar().right + 12 }}
     >
       {/* Left flexible drag region (shrinks smoothly on narrow windows so center nav never collides with right tools) */}
@@ -58,12 +58,14 @@ export function FloatingNav(props: { onFocusSearch?: () => void }) {
               tone="glass"
               selected={selected()}
               icon={item.icon}
+              iconSize={18}
+              class="h-11 px-3"
               testID={`nav-tab-${item.route}`}
               onPress={() => navigate(item.route)}
             >
               <View class="flex-row items-center gap-1.5">
                 <Text
-                  class={`text-xs ${
+                  class={`text-sm ${
                     selected()
                       ? "font-semibold text-foreground"
                       : "font-medium text-foreground/75 group-hover:text-foreground"

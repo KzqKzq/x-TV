@@ -94,6 +94,9 @@ export const activeDiscoverFeed = signal<RecommendationSource>("douban");
 export const activeDiscoverCategory = signal<DiscoverCategory>("all");
 export const discoverItems = signal<DiscoverCard[]>(CURATED_DISCOVER_CATALOG);
 export const discoverLoading = signal(false);
+export const discoverFeedStatus = signal<"remote" | "cached" | "fallback">("fallback");
+export const discoverUpdatedAt = signal(0);
+let discoverRequestId = 0;
 export const heroIndex = signal(0);
 
 export const searchKeyword = signal("");
@@ -103,7 +106,7 @@ export const searchError = signal<string | null>(null);
 export const detailGroup = signal<AggregatedSearchGroup | null>(null);
 
 export const playerSession = signal<PlayerSession | null>(null);
-export const playerSidebarOpen = signal(true);
+export const playerSidebarOpen = signal(false);
 export const playerSidebarTab = signal<"episodes" | "sources" | "skip">("episodes");
 
 export const sources = signal<VodSource[]>(defaultState().sources);
@@ -206,7 +209,10 @@ export async function initStore(): Promise<void> {
 }
 
 export function applyThemePreference(pref: ClientSettings["themeMode"]): void {
-  setColorScheme(pref);
+  // The video canvas is always dark; its controls and the native caption must match it.
+  // Keep the saved preference intact so leaving the cinema restores the rest of the app.
+  const cinema = activeRoute() === "live" || (activeRoute() === "player" && Boolean(playerSession()));
+  setColorScheme(cinema ? "dark" : pref);
 }
 
 export function toggleQuickTheme(): void {
@@ -226,7 +232,9 @@ export function navigate(route: NavRoute): void {
 export async function loadDiscoverFeed(
   feed = activeDiscoverFeed(),
   category = activeDiscoverCategory(),
+  force = false,
 ): Promise<void> {
+  const requestId = ++discoverRequestId;
   layoutEase();
   batch(() => {
     activeDiscoverFeed.set(feed);
@@ -235,11 +243,16 @@ export async function loadDiscoverFeed(
     heroIndex.set(0);
   });
   try {
-    const items = await fetchDiscoverFeed(feed, category);
+    const result = await fetchDiscoverFeed(feed, category, force);
+    if (requestId !== discoverRequestId) return;
     layoutEase();
-    discoverItems.set(items);
+    batch(() => {
+      discoverItems.set(result.items);
+      discoverFeedStatus.set(result.origin);
+      discoverUpdatedAt.set(result.updatedAt);
+    });
   } finally {
-    discoverLoading.set(false);
+    if (requestId === discoverRequestId) discoverLoading.set(false);
   }
 }
 
@@ -846,6 +859,7 @@ export function importUserBackupJson(raw: string): void {
 
 /** Deterministic reset helper for unit/UI tests. */
 export function resetStoreForTest(): void {
+  ++discoverRequestId;
   const def = defaultState();
   batch(() => {
     activeRoute.set("discover");
@@ -853,6 +867,8 @@ export function resetStoreForTest(): void {
     activeDiscoverCategory.set("all");
     discoverItems.set(CURATED_DISCOVER_CATALOG);
     discoverLoading.set(false);
+    discoverFeedStatus.set("fallback");
+    discoverUpdatedAt.set(0);
     heroIndex.set(0);
     searchKeyword.set("");
     searchGroups.set([]);
@@ -860,6 +876,7 @@ export function resetStoreForTest(): void {
     searchError.set(null);
     detailGroup.set(null);
     playerSession.set(null);
+    playerSidebarOpen.set(false);
     sources.set(def.sources);
     iptvSubscriptions.set(def.iptvSubscriptions);
     channels.set(def.channels);

@@ -31,7 +31,7 @@ import {
 import { PlayerViewport } from "../components/PlayerViewport";
 
 /** Live IPTV page with EPG timeline progress, group filtering, channel zapping, and M3U subscription tools. */
-export function LivePage() {
+export function LivePage(props: { fullscreen: boolean; onToggleFullscreen: () => void; onExitFullscreen: () => void }) {
   const pageMotion = createPageMotion();
   const activeGroup = signal<string>("全部");
   const filterText = signal("");
@@ -101,10 +101,10 @@ export function LivePage() {
   };
 
   return (
-    <View class="flex-1 w-full flex-row bg-background pt-14" style={pageMotion.style}>
+    <View class={`flex-1 w-full flex-row bg-background ${props.fullscreen ? "" : "pt-20"}`}>
       {/* Left: Live Video Stage + Native Zap Controls */}
       <View class="flex-1 flex-col bg-stage">
-        <View class="flex-row items-center justify-between border-b border-border/30 bg-stage px-5 py-2.5">
+        <View class="flex-row items-center justify-between border-b border-border/30 bg-stage px-5 py-2.5" style={{ display: props.fullscreen ? "none" : "flex" }}>
           <View class="flex-row items-center gap-2.5">
             <Badge variant="live" label="LIVE" />
             <Text class="text-sm font-semibold text-stage-foreground">
@@ -128,14 +128,21 @@ export function LivePage() {
           streamUrl={liveStreamUrl()}
           isLive
           muted={isMuted()}
+          fullscreen={props.fullscreen}
+          onEvent={(ev) => {
+            if (ev.type === "fullscreen") props.onToggleFullscreen();
+            if (ev.type === "exitFullscreen") props.onExitFullscreen();
+            if (ev.type === "audio") isMuted.set(Boolean(ev.muted));
+          }}
           emptyLabel="请从右侧频道列表选择电视直播台"
           testID="live-player-viewport"
           class="flex-1 w-full"
         />
 
-        <View class="border-t border-glass-rim/15 bg-card px-5 py-3">
+        <View class="px-3 py-2" style={{ display: props.fullscreen ? "none" : "flex" }}>
           <GlassSurface class="flex-row items-center justify-between px-4 py-2.5">
             <View class="flex-row items-center gap-2">
+              <IconButton icon="maximize" variant="glass" pill accessibilityLabel="全屏直播 (F11)" testID="live-fullscreen" onPress={props.onToggleFullscreen} />
               <Button
                 size="sm"
                 pill
@@ -191,7 +198,7 @@ export function LivePage() {
       </View>
 
       {/* Right Docked EPG & Channel Selector */}
-      <View class="w-88 border-l border-border bg-card flex-col">
+      <GlassSurface class="w-88 border-l border-border flex-col" strength="strong" style={{ display: props.fullscreen ? "none" : "flex" }}>
         <View class="gap-3 border-b border-border p-4">
           <View class="flex-row items-center justify-between">
             <Text class="text-sm font-semibold text-foreground">
@@ -324,7 +331,7 @@ export function LivePage() {
             </View>
           </If>
         </Scroll>
-      </View>
+      </GlassSurface>
 
       {/* Add M3U Subscription Modal */}
       <Dialog

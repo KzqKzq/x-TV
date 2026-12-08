@@ -1,6 +1,8 @@
 {
   "cssVars": {
     "theme": {
+      "font-sans": "Segoe UI Variable, Segoe UI, Microsoft YaHei UI, sans-serif",
+      "font-mono": "Cascadia Mono, Consolas, Microsoft YaHei UI, monospace",
       "radius": "0.625rem",
       "radius-lg": "0.875rem",
       "radius-sm": "0.375rem",

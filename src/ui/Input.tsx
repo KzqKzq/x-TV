@@ -3,6 +3,7 @@ import { Input as BaseInput } from "nsh/base";
 import { MOTION_CLASS } from "../motion";
 import { Icon, type IconName } from "./Icon";
 import { IconButton } from "./Button";
+import { LiquidGlassBackdrop } from "./LiquidGlass";
 
 /** Styled single-line or multi-line input built on `nsh/base` Input. */
 export function Input(props: {
@@ -26,10 +27,11 @@ export function Input(props: {
 
   return (
     <View
-      class={`flex-row items-center gap-2 border border-input bg-card px-3 ${
+      class={`relative flex-row items-center gap-2 px-3 ${
         props.multiline ? "min-h-20 items-start py-2" : "h-9"
       } focus-within:border-ring ${MOTION_CLASS.controlHover} ${radius()} ${props.class ?? ""}`}
     >
+      <LiquidGlassBackdrop pill={props.pill} radius={10} strength="strong" />
       <If when={props.leadingIcon}>
         {(name) => (
           <View class={props.multiline ? "pt-1" : ""}>

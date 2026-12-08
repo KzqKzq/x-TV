@@ -17,11 +17,11 @@ export type ButtonSize = "xs" | "sm" | "md" | "lg";
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   default:
-    "border border-border bg-card hover:bg-accent active:bg-muted selected:bg-accent",
+    "hover:bg-accent/30 active:bg-muted/30 selected:bg-accent/30",
   primary:
     "bg-primary hover:bg-primary/90 active:bg-primary/80",
   secondary:
-    "bg-secondary hover:bg-accent active:bg-muted",
+    "hover:bg-accent/30 active:bg-muted/30",
   outline:
     "border border-border bg-transparent hover:bg-muted active:bg-accent",
   ghost:
@@ -92,8 +92,8 @@ export function Button(props: {
         MOTION_CLASS.controlPress
       } ${shapeClass()} ${VARIANT_CLASSES[variant()]} ${props.class ?? ""}`}
     >
-      <If when={variant() === "glass"}>
-        <LiquidGlassBackdrop pill />
+      <If when={variant() === "glass" || variant() === "default" || variant() === "secondary" || variant() === "outline"}>
+        <LiquidGlassBackdrop pill={props.pill || variant() === "glass"} radius={10} />
       </If>
       <If when={props.icon}>
         {(name) => <Icon name={name()} size={sz().icon} color={ICON_COLOR[variant()]} />}
@@ -137,8 +137,8 @@ export function IconButton(props: {
         MOTION_CLASS.iconButtonPress
       } ${sz().square} ${radius()} ${VARIANT_CLASSES[variant()]} ${props.class ?? ""}`}
     >
-      <If when={variant() === "glass"}>
-        <LiquidGlassBackdrop pill />
+      <If when={variant() === "glass" || variant() === "default" || variant() === "secondary" || variant() === "outline"}>
+        <LiquidGlassBackdrop pill={props.pill || variant() === "glass"} radius={10} />
       </If>
       <View class="items-center justify-center">
         <Icon name={props.icon} size={sz().icon} color={ICON_COLOR[variant()]} />

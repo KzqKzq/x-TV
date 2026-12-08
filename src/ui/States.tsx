@@ -5,19 +5,20 @@ import { Button } from "./Button";
 import { LiquidGlassBackdrop } from "./LiquidGlass";
 import type { GlassStrength } from "./glass";
 
-/** Clean flat structural content surface separated by a crisp 1px border (no glass on content layers). */
+/** Shared glass material for content panels as well as floating controls. */
 export function Surface(props: { children?: JSX.Element; class?: string; style?: ViewStyle }) {
   return (
     <View
       style={props.style}
-      class={`rounded-(--radius-lg) border border-border bg-card p-4 ${props.class ?? ""}`}
+      class={`relative rounded-(--radius-lg) p-4 ${props.class ?? ""}`}
     >
+      <LiquidGlassBackdrop strength="strong" />
       {props.children}
     </View>
   );
 }
 
-/** Apple Liquid Glass surface reserved strictly for floating navigation, HUD bars, and floating overlays. */
+/** Glass background is a sibling of the content so refraction never samples text. */
 export function GlassSurface(props: {
   children?: JSX.Element;
   class?: string;

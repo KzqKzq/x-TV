@@ -17,7 +17,7 @@ export function buildCinemaPlayerHtml(): string {
     overflow: hidden;
     background: #030304;
     color: #f5f5f7;
-    font-family: -apple-system, "Segoe UI", sans-serif;
+    font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", sans-serif;
   }
   #stage {
     position: relative;
@@ -48,6 +48,19 @@ export function buildCinemaPlayerHtml(): string {
     pointer-events: none;
   }
   #idle.hidden { display: none; }
+  #hud { display: none; position: absolute; bottom: 24px; left: 24px; right: 24px;
+    align-items: center; gap: 16px; padding: 16px 20px; border-radius: 20px;
+    background: rgba(24,26,30,.78); backdrop-filter: blur(24px);
+    border: 1px solid rgba(255,255,255,.24); transition: opacity .2s; }
+  body.fullscreen #hud { display: flex; }
+  body.fullscreen.hide-hud #hud { opacity: 0; pointer-events: none; }
+  body.fullscreen.hide-hud { cursor: none; }
+  #hud button { border: 1px solid rgba(255,255,255,.25); border-radius: 12px;
+    padding: 10px 16px; background: rgba(255,255,255,.1); color: #fff; font: inherit; cursor: pointer; }
+  #hud button:focus-visible, #hud input:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+  #seek { flex: 1; min-width: 60px; accent-color: white; }
+  #clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #audio { width: 90px; accent-color: white; }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js"></script>
 </head>
@@ -55,6 +68,13 @@ export function buildCinemaPlayerHtml(): string {
 <div id="stage">
   <video id="v" playsinline preload="auto" crossorigin="anonymous"></video>
   <div id="idle"><span>准备就绪</span></div>
+  <div id="hud" aria-label="全屏播放控制">
+    <button id="toggle" aria-label="播放或暂停">播放</button>
+    <input id="seek" type="range" min="0" max="100" value="0" step="0.1" aria-label="播放进度" />
+    <span id="clock">00:00 / 00:00</span>
+    <input id="audio" type="range" min="0" max="1" step="0.05" value="0.9" aria-label="音量" />
+    <button id="exit">退出全屏</button>
+  </div>
 </div>
 <script>
 (function() {
@@ -65,6 +85,50 @@ export function buildCinemaPlayerHtml(): string {
   var gainNode = null;
   var boostPct = 100;
   var lastEmit = 0;
+  var hideTimer;
+  var live = false;
+  var hud = document.getElementById("hud");
+  var seek = document.getElementById("seek");
+  var toggle = document.getElementById("toggle");
+  var clock = document.getElementById("clock");
+  function time(s) {
+    s = Math.max(0, Math.floor(s || 0));
+    return (Math.floor(s / 60)).toString().padStart(2, "0") + ":" + (s % 60).toString().padStart(2, "0");
+  }
+  function syncHud() {
+    toggle.textContent = video.paused ? "播放" : "暂停";
+    seek.hidden = live || !Number.isFinite(video.duration);
+    seek.max = Number.isFinite(video.duration) ? video.duration : 100;
+    seek.value = video.currentTime || 0;
+    clock.textContent = live ? "直播" : time(video.currentTime) + " / " + time(video.duration);
+    document.getElementById("audio").value = video.muted ? 0 : video.volume;
+  }
+  function showHud() {
+    document.body.classList.remove("hide-hud");
+    clearTimeout(hideTimer);
+    if (!video.paused && !hud.matches(":hover") && !hud.contains(document.activeElement)) {
+      hideTimer = setTimeout(function() { document.body.classList.add("hide-hud"); }, 3000);
+    }
+  }
+  document.addEventListener("mousemove", showHud);
+  document.addEventListener("focusin", showHud);
+  document.addEventListener("focusout", showHud);
+  document.addEventListener("keydown", function(e) {
+    if (e.key === "F11" && !e.repeat) { e.preventDefault(); emit({ type: "fullscreen" }); }
+    if (e.key === "Escape") { e.preventDefault(); emit({ type: "exitFullscreen" }); }
+    if (e.code === "Space" && e.target === document.body) { e.preventDefault(); window.__libretv.toggle(); }
+    showHud();
+  });
+  video.addEventListener("dblclick", function() { emit({ type: "fullscreen" }); });
+  toggle.onclick = function() { window.__libretv.toggle(); };
+  seek.oninput = function() { video.currentTime = Number(seek.value); };
+  document.getElementById("audio").oninput = function(e) { video.muted = false; video.volume = Number(e.target.value); };
+  document.getElementById("exit").onclick = function() { emit({ type: "exitFullscreen" }); };
+  video.addEventListener("timeupdate", syncHud);
+  video.addEventListener("volumechange", syncHud);
+  video.addEventListener("volumechange", function() { emit({ type: "audio", muted: video.muted, volume: video.volume }); });
+  video.addEventListener("play", function() { syncHud(); showHud(); });
+  video.addEventListener("pause", function() { syncHud(); showHud(); });
 
   function emit(payload) {
     try {
@@ -138,8 +202,13 @@ export function buildCinemaPlayerHtml(): string {
   });
 
   window.__libretv = {
+    setFullscreen: function(enabled) {
+      document.body.classList.toggle("fullscreen", enabled);
+      syncHud(); showHud();
+    },
     load: function(url, startSec, isLive) {
       if (!url) return;
+      live = Boolean(isLive);
       idle.classList.add("hidden");
       if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
 
