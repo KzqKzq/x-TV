@@ -28,11 +28,19 @@ jobs:
         with:
           toolchain: 1.97.1
 
-      - name: Cache Cargo dependencies
-        uses: Swatinem/rust-cache@v2
+      - name: Cache Cargo and NSH build artifacts
+        uses: actions/cache@v4
         with:
-          workspaces: |
-            ext/libretv-native
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.nsh
+            .nsh/rust/target
+            ext/libretv-native/target
+          key: ${{ runner.os }}-nsh-0.8.1-${{ hashFiles('nsh.json', 'rust-toolchain.toml', 'ext/libretv-native/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-nsh-0.8.1-
 
       - name: Install NSH CLI
         shell: pwsh
@@ -40,12 +48,12 @@ jobs:
           irm https://nsh.dev/install.ps1 | iex
           "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Verify NSH toolchain and run checks & tests
+      - name: Run Rust unit tests & NSH type check
         shell: pwsh
         run: |
           nsh --version
+          cargo test --manifest-path ext/libretv-native/Cargo.toml
           nsh check
-          nsh test
 
       - name: Package Windows portable (.zip) and installer (.exe)
         shell: pwsh
