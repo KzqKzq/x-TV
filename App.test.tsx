@@ -99,6 +99,10 @@ test("renders Discover monochrome Liquid Glass shell and navigates all tabs", as
   await app.press("id:nav-tab-settings");
   await app.waitFor("text:设置与片源管理");
   expect(app.texts()).toContain("非凡影视");
+  await app.waitFor("id:settings-sources-container");
+  const sourcesBox = app.layout("id:settings-sources-container")!;
+  expect(sourcesBox.height).toBeGreaterThan(100);
+  expect(sourcesBox.height).toBeLessThanOrEqual(420);
 });
 
 test("Discover poster grid stretches elastically across rows and FloatingNav stays balanced without overlap", async () => {

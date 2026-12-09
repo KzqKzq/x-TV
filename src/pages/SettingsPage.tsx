@@ -454,59 +454,63 @@ export function SettingsPage() {
             </View>
           </View>
 
-          <View class="gap-2">
-            {sources().map((src) => {
-              const healthLabel =
-                src.health === "healthy"
-                  ? `${src.latencyMs ?? 0} ms`
-                  : src.health === "degraded"
-                    ? "异常冷却"
-                    : src.health === "disabled"
-                      ? "连续超时"
-                      : "未测";
+          <View testID="settings-sources-container" class="w-full">
+            <Scroll class="max-h-[420px] w-full">
+              <View class="gap-2 pr-1">
+                {sources().map((src) => {
+                  const healthLabel =
+                    src.health === "healthy"
+                      ? `${src.latencyMs ?? 0} ms`
+                      : src.health === "degraded"
+                        ? "异常冷却"
+                        : src.health === "disabled"
+                          ? "连续超时"
+                          : "未测";
 
-              return (
-                <View
-                  class="flex-row items-center justify-between gap-3 rounded-(--radius) border border-border bg-background px-3.5 py-2.5"
-                >
-                  <View class="flex-1 flex-row items-center gap-3">
-                    <Switch
-                      checked={src.enabled}
-                      accessibilityLabel={`启用 ${src.name}`}
-                      onChange={(checked) => toggleSourceEnabled(src.id, checked)}
-                    />
-                    <View class="flex-1 gap-0.5">
-                      <Text class="text-xs font-semibold text-foreground">{src.name}</Text>
-                      <Text class="line-clamp-1 font-mono text-xs text-muted-foreground">
-                        {src.baseUrl}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <View class="flex-row items-center gap-2">
-                    <Badge
-                      variant={
-                        src.health === "healthy"
-                          ? "success"
-                          : src.health === "unknown"
-                            ? "neutral"
-                            : "warning"
-                      }
-                      label={healthLabel}
-                    />
-                    <Button
-                      size="xs"
-                      pill
-                      variant="ghost"
-                      icon="trash"
-                      onPress={() => removeVodSource(src.id)}
+                  return (
+                    <View
+                      class="flex-row items-center justify-between gap-3 rounded-(--radius) border border-border bg-background px-3.5 py-2.5"
                     >
-                      移除
-                    </Button>
-                  </View>
-                </View>
-              );
-            })}
+                      <View class="flex-1 flex-row items-center gap-3">
+                        <Switch
+                          checked={src.enabled}
+                          accessibilityLabel={`启用 ${src.name}`}
+                          onChange={(checked) => toggleSourceEnabled(src.id, checked)}
+                        />
+                        <View class="flex-1 gap-0.5">
+                          <Text class="text-xs font-semibold text-foreground">{src.name}</Text>
+                          <Text class="line-clamp-1 font-mono text-xs text-muted-foreground">
+                            {src.baseUrl}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View class="flex-row items-center gap-2">
+                        <Badge
+                          variant={
+                            src.health === "healthy"
+                              ? "success"
+                              : src.health === "unknown"
+                                ? "neutral"
+                                : "warning"
+                          }
+                          label={healthLabel}
+                        />
+                        <Button
+                          size="xs"
+                          pill
+                          variant="ghost"
+                          icon="trash"
+                          onPress={() => removeVodSource(src.id)}
+                        >
+                          移除
+                        </Button>
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            </Scroll>
           </View>
         </Surface>
       </View>
