@@ -211,25 +211,10 @@ export function SettingsPage() {
         {/* Version Details, Auto-Update Policy & Open Source Links */}
         <Surface>
           <View testID="settings-about-card" class="gap-4">
-          <View class="flex-row flex-wrap items-center justify-between gap-2">
-            <View class="flex-row items-center gap-2">
-              <Text class="text-sm font-semibold text-foreground">软件版本、自动更新与项目信息</Text>
-              <Badge label={`v${getAppVersion().version} (Build ${getAppVersion().build})`} />
-              <Badge variant="warning" label="测试版" />
-            </View>
-            <Text class="font-mono text-xs text-muted-foreground">
-              {`NSH ${getAppVersion().nshVersion} · Windows x86_64`}
-            </Text>
-          </View>
-
-          <View class="rounded-(--radius) border border-border bg-background p-3.5 gap-1.5">
-            <Text class="text-xs font-semibold text-foreground">版本说明与使用声明</Text>
-            <Text class="text-xs leading-relaxed text-muted-foreground">
-              LibreTV Desktop（x-TV）基于 NSH 原生桌面框架构建，内置本地 Rust 流媒体回环代理、HLS 广告分片过滤及离线杂志合集缓存。当前为测试版本，部分在线源与播放器功能仍在持续验证与完善中，仅限技术研究与学习交流使用；目前主要支持 Windows 桌面端，未来计划支持 macOS。
-            </Text>
-            <Text class="font-mono text-xs text-muted-foreground">
-              {`应用标识：org.librespark.libretv.desktop · 运行模式：${getAppVersion().development ? "开发调试" : "正式发行"}`}
-            </Text>
+          <View class="flex-row flex-wrap items-center gap-2">
+            <Text class="text-sm font-semibold text-foreground">软件版本、自动更新与项目信息</Text>
+            <Badge label={`v${getAppVersion().version} (Build ${getAppVersion().build})`} />
+            <Badge variant="warning" label="测试版" />
           </View>
 
           <View class="rounded-(--radius) border border-border bg-background p-3.5 gap-3">
