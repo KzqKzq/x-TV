@@ -19,6 +19,22 @@
   "application": {
     "quitMode": "platform"
   },
+  "capabilities": {
+    "fs": {
+      "read": ["${dataDir}"],
+      "write": ["${dataDir}"]
+    },
+    "network": {
+      "hosts": ["*"]
+    },
+    "webview": {
+      "hosts": ["*"]
+    },
+    "windows": true,
+    "application": true,
+    "clipboard": true,
+    "openUrl": true
+  },
   "dependencies": {
     "libretv-native": {
       "path": "ext/libretv-native"

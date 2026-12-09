@@ -1,7 +1,7 @@
 import { mkdir, unlink, writeFile } from "fs/promises";
 import path from "path";
 import type { DownloadTask } from "../types";
-import { nativeHttpGet, stripAdsNative } from "./nativeBridge";
+import { buildPlayableStreamUrl, nativeHttpGet, stripAdsNative } from "./nativeBridge";
 
 const activeAbort = new Map<string, AbortController>();
 
@@ -22,10 +22,68 @@ function resolveUrl(base: string, rel: string): string {
 }
 
 async function fetchBinary(url: string, signal: AbortSignal): Promise<Uint8Array> {
-  const res = await fetch(url, { signal });
+  // Route remote fetches through the local Rust proxy when available so User-Agent, Referer, upstream proxy, and retries apply.
+  const targetUrl =
+    url.startsWith("http://127.0.0.1:") || url.startsWith("http://localhost:")
+      ? url
+      : buildPlayableStreamUrl(url, { stripAds: false });
+  const res = await fetch(targetUrl, { signal });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const buf = await res.arrayBuffer();
   return new Uint8Array(buf);
+}
+
+interface ParsedSegment {
+  url: string;
+  duration: number;
+}
+
+function parseMediaSegments(playlist: string, baseUrl: string): ParsedSegment[] {
+  const lines = playlist.split(/\r?\n/).map((l) => l.trim());
+  const segments: ParsedSegment[] = [];
+  let pendingDur = 6.0;
+  for (const line of lines) {
+    if (!line) continue;
+    if (line.startsWith("#EXTINF:")) {
+      const num = Number.parseFloat(line.slice(8).split(",")[0]);
+      if (Number.isFinite(num) && num > 0) pendingDur = num;
+      continue;
+    }
+    if (line.startsWith("#")) continue;
+    segments.push({ url: resolveUrl(baseUrl, line), duration: pendingDur });
+    pendingDur = 6.0;
+  }
+  return segments;
+}
+
+function buildLocalVodManifest(
+  tsFileName: string,
+  segments: ParsedSegment[],
+  chunks: Array<Uint8Array | null>,
+): string {
+  let maxDur = 1;
+  let offset = 0;
+  const bodyLines: string[] = [];
+  for (let i = 0; i < segments.length; i++) {
+    const part = chunks[i];
+    if (!part || part.byteLength === 0) continue;
+    const dur = Math.max(0.1, segments[i].duration);
+    if (dur > maxDur) maxDur = dur;
+    bodyLines.push(`#EXTINF:${dur.toFixed(3)},`);
+    bodyLines.push(`#EXT-X-BYTERANGE:${part.byteLength}@${offset}`);
+    bodyLines.push(tsFileName);
+    offset += part.byteLength;
+  }
+  return [
+    "#EXTM3U",
+    "#EXT-X-VERSION:4",
+    `#EXT-X-TARGETDURATION:${Math.ceil(maxDur)}`,
+    "#EXT-X-MEDIA-SEQUENCE:0",
+    "#EXT-X-PLAYLIST-TYPE:VOD",
+    ...bodyLines,
+    "#EXT-X-ENDLIST",
+    "",
+  ].join("\n");
 }
 
 async function resolveMediaPlaylist(url: string, depth = 0): Promise<{ finalUrl: string; body: string }> {
@@ -55,11 +113,12 @@ export async function runDownloadTask(
 
   const root = getDownloadsRootDir();
   const safeName = `${task.title}-${task.episodeTitle}`.replace(/[\\/:*?"<>|\s]+/g, "_");
-  await mkdir(root, { recursive: true });
 
   options.onUpdate({ status: "downloading", error: undefined, speedBytesPerSec: 0 });
 
   try {
+    await mkdir(root, { recursive: true });
+
     if (!task.streamUrl.toLowerCase().includes(".m3u8")) {
       const bytes = await fetchBinary(task.streamUrl, controller.signal);
       const outPath = path.join(root, `${safeName}-${task.id}.mp4`);
@@ -77,44 +136,37 @@ export async function runDownloadTask(
     }
 
     const { finalUrl, body } = await resolveMediaPlaylist(task.streamUrl);
-    const filtered = options.stripAds
-      ? stripAdsNative(body, finalUrl).content
-      : body;
+    const filtered = options.stripAds ? stripAdsNative(body, finalUrl).content : body;
+    const segments = parseMediaSegments(filtered, finalUrl);
 
-    const segmentUrls = filtered
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter((l) => l.length > 0 && !l.startsWith("#"))
-      .map((l) => resolveUrl(finalUrl, l));
-
-    if (segmentUrls.length === 0) {
+    if (segments.length === 0) {
       throw new Error("未在 M3U8 中解析到视频分片");
     }
 
-    const chunks: Array<Uint8Array | null> = new Array(segmentUrls.length).fill(null);
+    const chunks: Array<Uint8Array | null> = new Array(segments.length).fill(null);
     let completed = 0;
     let totalBytes = 0;
     let cursor = 0;
     const t0 = Date.now();
-    const concurrency = Math.min(4, segmentUrls.length);
+    const concurrency = Math.min(4, segments.length);
 
-    options.onUpdate({ totalSegments: segmentUrls.length, completedSegments: 0, progress: 0 });
+    options.onUpdate({ totalSegments: segments.length, completedSegments: 0, progress: 0 });
 
     const worker = async () => {
       while (!controller.signal.aborted) {
         const idx = cursor++;
-        if (idx >= segmentUrls.length) break;
-        const data = await fetchBinary(segmentUrls[idx], controller.signal);
+        if (idx >= segments.length) break;
+        const data = await fetchBinary(segments[idx].url, controller.signal);
         chunks[idx] = data;
         completed++;
         totalBytes += data.byteLength;
         const elapsedSec = Math.max(0.2, (Date.now() - t0) / 1000);
         options.onUpdate({
           completedSegments: completed,
-          totalSegments: segmentUrls.length,
+          totalSegments: segments.length,
           bytesDownloaded: totalBytes,
           speedBytesPerSec: Math.round(totalBytes / elapsedSec),
-          progress: Math.round((completed / segmentUrls.length) * 100),
+          progress: Math.round((completed / segments.length) * 100),
         });
       }
     };
@@ -130,12 +182,18 @@ export async function runDownloadTask(
       offset += part.byteLength;
     }
 
-    const outPath = path.join(root, `${safeName}-${task.id}.ts`);
-    await writeFile(outPath, merged);
+    const baseFile = `${safeName}-${task.id}`;
+    const tsFileName = `${baseFile}.ts`;
+    const tsPath = path.join(root, tsFileName);
+    const m3u8Path = path.join(root, `${baseFile}.m3u8`);
+    await writeFile(tsPath, merged);
+    const manifest = buildLocalVodManifest(tsFileName, segments, chunks);
+    await writeFile(m3u8Path, manifest);
+
     options.onUpdate({
       status: "completed",
       progress: 100,
-      localPath: outPath,
+      localPath: m3u8Path,
       speedBytesPerSec: 0,
     });
   } catch (err) {
@@ -159,9 +217,15 @@ export function pauseDownloadTask(taskId: string): void {
 
 export async function removeDownloadedFile(localPath?: string): Promise<void> {
   if (!localPath) return;
-  try {
-    await unlink(localPath);
-  } catch {
-    // File may already be deleted by user
+  const targets = [localPath];
+  if (localPath.toLowerCase().endsWith(".m3u8")) {
+    targets.push(`${localPath.slice(0, -5)}.ts`);
+  }
+  for (const file of targets) {
+    try {
+      await unlink(file);
+    } catch {
+      // File may already be deleted by user
+    }
   }
 }

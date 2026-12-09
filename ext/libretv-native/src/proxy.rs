@@ -382,7 +382,7 @@ fn handle_connection(mut stream: TcpStream, state: &ProxyServerState) -> std::io
             let Some(file_path) = params.get("path") else {
                 return write_error(&mut stream, 400, "Missing path");
             };
-            serve_local_file(&mut stream, PathBuf::from(file_path), &req_headers, is_head)
+            serve_local_file(&mut stream, state, PathBuf::from(file_path), &req_headers, is_head)
         }
         "/stream" => {
             let Some(raw_url) = params.get("url") else {
@@ -701,6 +701,7 @@ fn serve_remote_stream(
 
 fn serve_local_file(
     stream: &mut TcpStream,
+    state: &ProxyServerState,
     path: PathBuf,
     req_headers: &HashMap<String, String>,
     is_head: bool,
@@ -709,12 +710,36 @@ fn serve_local_file(
         Ok(f) => f,
         Err(_) => return write_error(stream, 404, "File Not Found"),
     };
-    let len = file.metadata()?.len();
     let ext = path
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
+
+    // Rewrite relative media entries in local VOD .m3u8 playlists to /local?path=... so hls.js can play cached .ts via byte-ranges.
+    if ext == "m3u8" {
+        let mut content = String::new();
+        file.read_to_string(&mut content)?;
+        let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+        let rewritten = rewrite_local_m3u8(&content, parent, &state.origin());
+        let bytes = rewritten.as_bytes();
+        let head = format!(
+            "HTTP/1.1 200 OK\r\n\
+             Content-Type: application/vnd.apple.mpegurl; charset=utf-8\r\n\
+             Content-Length: {}\r\n\
+             Access-Control-Allow-Origin: *\r\n\
+             Cache-Control: no-cache\r\n\
+             Connection: close\r\n\r\n",
+            bytes.len()
+        );
+        stream.write_all(head.as_bytes())?;
+        if !is_head {
+            stream.write_all(bytes)?;
+        }
+        return Ok(());
+    }
+
+    let len = file.metadata()?.len();
     let mime = match ext.as_str() {
         "mp4" | "m4v" => "video/mp4",
         "ts" => "video/mp2t",
@@ -757,6 +782,26 @@ fn serve_local_file(
         return Ok(());
     }
     copy_exact(&mut file, stream, len)
+}
+
+fn rewrite_local_m3u8(content: &str, base_dir: &std::path::Path, origin: &str) -> String {
+    let mut out = String::with_capacity(content.len() + 256);
+    for raw_line in content.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty()
+            || trimmed.starts_with('#')
+            || trimmed.starts_with("http://")
+            || trimmed.starts_with("https://")
+        {
+            out.push_str(raw_line);
+            out.push('\n');
+        } else {
+            let full_path = base_dir.join(trimmed);
+            let encoded = encode_component(&full_path.to_string_lossy());
+            out.push_str(&format!("{origin}/local?path={encoded}\n"));
+        }
+    }
+    out
 }
 
 fn copy_exact(file: &mut File, stream: &mut TcpStream, mut remaining: u64) -> std::io::Result<()> {
@@ -937,5 +982,18 @@ mod tests {
             assert_eq!(body, payload);
         }
         assert_eq!(hits.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn rewrites_local_vod_m3u8_to_proxy_local_paths() {
+        let content = "#EXTM3U\n#EXT-X-VERSION:4\n#EXTINF:6.000,\n#EXT-X-BYTERANGE:1024@0\nepisode.ts\n#EXT-X-ENDLIST\n";
+        let rewritten = rewrite_local_m3u8(
+            content,
+            std::path::Path::new("C:\\data\\downloads"),
+            "http://127.0.0.1:43210",
+        );
+        assert!(rewritten.contains("#EXT-X-BYTERANGE:1024@0"));
+        assert!(rewritten.contains("http://127.0.0.1:43210/local?path="));
+        assert!(rewritten.contains("episode.ts"));
     }
 }
