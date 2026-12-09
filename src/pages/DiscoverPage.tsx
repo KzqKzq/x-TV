@@ -55,7 +55,7 @@ export function DiscoverPage() {
   const cardMotions = Array.from({ length: 12 }, () =>
     createMotion({ initial: { opacity: 0, translateY: 14 } }),
   );
-  const heroBgStage = signal<"hd" | "std" | "failed">("hd");
+  const heroBgStage = signal<"hd-backdrop" | "hd-poster" | "std-poster" | "failed">("hd-backdrop");
 
   const heroPool = computed(() => discoverItems().slice(0, 4));
   const activeHero = computed<DiscoverCard | undefined>(
@@ -68,12 +68,12 @@ export function DiscoverPage() {
 
   effect(() => {
     heroIndex();
-    heroBgStage.set("hd");
+    heroBgStage.set("hd-backdrop");
   });
 
   effect(() => {
     const items = discoverItems();
-    heroBgStage.set("hd");
+    heroBgStage.set("hd-backdrop");
     const activeHandles = cardMotions.slice(0, Math.min(items.length, cardMotions.length));
     playStaggerEntrance(activeHandles, 36);
   });
@@ -87,12 +87,21 @@ export function DiscoverPage() {
             <View class="relative h-88 w-full overflow-hidden bg-muted">
               <If when={Boolean(hero().backdrop || hero().poster) && heroBgStage() !== "failed"}>
                 <Image
-                  src={buildProxiedImageUrl(hero().backdrop || hero().poster, {
-                    hd: heroBgStage() === "hd",
-                  })!}
+                  src={buildProxiedImageUrl(
+                    heroBgStage() === "hd-backdrop"
+                      ? hero().backdrop || hero().poster
+                      : hero().poster || hero().backdrop,
+                    { hd: heroBgStage() !== "std-poster" },
+                  )!}
                   onError={() => {
-                    if (heroBgStage() === "hd") heroBgStage.set("std");
-                    else heroBgStage.set("failed");
+                    const st = heroBgStage();
+                    if (st === "hd-backdrop" && hero().backdrop && hero().poster && hero().backdrop !== hero().poster) {
+                      heroBgStage.set("hd-poster");
+                    } else if (st === "hd-backdrop" || st === "hd-poster") {
+                      heroBgStage.set("std-poster");
+                    } else {
+                      heroBgStage.set("failed");
+                    }
                   }}
                   style={{ objectPosition: "center 22%" }}
                   class="absolute inset-0 size-full object-cover"

@@ -106,7 +106,8 @@ export function DetailSheet() {
                     onPress={() => {
                       const item = activeItem();
                       if (!item) return;
-                      enqueueDownload(item, selectedEpIdx(), group().sources);
+                      const withPoster = item.poster ? item : { ...item, poster: group().poster };
+                      enqueueDownload(withPoster, selectedEpIdx(), group().sources);
                     }}
                   >
                     离线缓存本集

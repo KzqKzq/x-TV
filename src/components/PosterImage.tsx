@@ -2,23 +2,27 @@ import { Image, Text, View, effect, signal } from "nsh";
 import { buildProxiedImageUrl } from "../services/nativeBridge";
 import { Icon } from "../ui";
 
-/** Cinema poster cover with Rust anti-hotlink proxy support and clean monochrome fallback. */
+/** Cinema poster cover with Rust anti-hotlink proxy support, proxy retry, and monochrome fallback. */
 export function PosterImage(props: {
   src?: string;
   title: string;
   class?: string;
 }) {
-  const failed = signal(false);
-  const resolvedSrc = () => buildProxiedImageUrl(props.src);
+  const stage = signal<"primary" | "proxy" | "failed">("primary");
+  const resolvedSrc = () => {
+    const s = stage();
+    if (s === "failed") return undefined;
+    return buildProxiedImageUrl(props.src, { proxyAll: s === "proxy" });
+  };
   effect(() => {
-    resolvedSrc();
-    failed.set(false);
+    props.src;
+    stage.set("primary");
   });
 
   return (
     <View class={`relative overflow-hidden bg-muted ${props.class ?? ""}`}>
       <If
-        when={Boolean(resolvedSrc()) && !failed()}
+        when={Boolean(resolvedSrc())}
         else={
           <View class="size-full items-center justify-center bg-gradient-to-b from-muted to-background p-3">
             <View class="size-9 items-center justify-center rounded-full border border-border bg-card">
@@ -32,7 +36,17 @@ export function PosterImage(props: {
       >
         <Image
           src={resolvedSrc()!}
-          onError={() => failed.set(true)}
+          onError={() => {
+            if (stage() === "primary") {
+              const directUrl = buildProxiedImageUrl(props.src, { proxyAll: false });
+              const proxiedUrl = buildProxiedImageUrl(props.src, { proxyAll: true });
+              if (proxiedUrl && proxiedUrl !== directUrl) {
+                stage.set("proxy");
+                return;
+              }
+            }
+            stage.set("failed");
+          }}
           class="size-full object-cover"
         />
       </If>

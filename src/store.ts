@@ -23,6 +23,7 @@ import {
   fetchVodDetail,
   probeVodSource,
   searchAggregated,
+  searchSingleSource,
 } from "./services/cms";
 import { CURATED_DISCOVER_CATALOG, fetchDiscoverFeed } from "./services/recommend";
 import {
@@ -565,10 +566,12 @@ export function enqueueDownload(
     })
     .filter((x): x is { sourceId: string; sourceName: string; streamUrl: string } => Boolean(x));
 
+  const fallbackPoster =
+    item.poster || alternatives.find((alt) => Boolean(alt.poster))?.poster;
   const task: DownloadTask = {
     id: `dl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     title: item.title,
-    poster: item.poster,
+    poster: fallbackPoster,
     year: item.year,
     episodeTitle: ep.title,
     sourceId: item.sourceId,
@@ -633,6 +636,79 @@ export async function deleteDownloadCollection(titleKey: string): Promise<void> 
   layoutEase();
   downloads.set(downloads().filter((d) => d.title.trim() !== normalized));
   schedulePersist();
+}
+
+const posterBackfillAttempted = new Set<string>();
+
+/** Fetches & persists cover posters for legacy/cached tasks that don't yet have `task.poster`. */
+export async function backfillDownloadPosters(): Promise<void> {
+  const missing = downloads().filter((d) => !d.poster);
+  if (missing.length === 0) return;
+
+  const byTitle = new Map<string, DownloadTask>();
+  for (const task of missing) {
+    const key = task.title.trim();
+    if (!key || posterBackfillAttempted.has(key) || byTitle.has(key)) continue;
+    byTitle.set(key, task);
+  }
+  if (byTitle.size === 0) return;
+
+  for (const [key, sample] of byTitle.entries()) {
+    posterBackfillAttempted.add(key);
+    let resolvedPoster: string | undefined;
+
+    // 1. Check in-memory history / discover / search results first (zero network)
+    const normKey = key.toLowerCase().replace(/\s+/g, "");
+    resolvedPoster =
+      history().find((h) => h.poster && h.title.trim().toLowerCase().replace(/\s+/g, "") === normKey)?.poster ??
+      discoverItems().find((d) => d.poster && d.title.trim().toLowerCase().replace(/\s+/g, "") === normKey)?.poster ??
+      searchGroups().find((g) => g.poster && g.title.trim().toLowerCase().replace(/\s+/g, "") === normKey)?.poster;
+
+    // 2. Fetch vod detail from the task's original CMS source
+    if (!resolvedPoster) {
+      const src = sources().find((s) => s.id === sample.sourceId);
+      if (src) {
+        try {
+          const detail = await fetchVodDetail(src, sample.vodId);
+          if (detail?.poster) resolvedPoster = detail.poster;
+        } catch {
+          // Fallback to title search below
+        }
+      }
+    }
+
+    // 3. Fallback: search enabled CMS sources by show title (handling spacing variants)
+    if (!resolvedPoster) {
+      const query = key.split(" · ")[0].trim();
+      const candidateSources = sources()
+        .filter((s) => s.enabled)
+        .sort((a, b) => (a.id === sample.sourceId ? -1 : b.id === sample.sourceId ? 1 : 0))
+        .slice(0, 3);
+      for (const src of candidateSources) {
+        try {
+          const res = await searchSingleSource(src, query);
+          const match =
+            res.items.find((i) => i.poster && i.title.trim().toLowerCase().replace(/\s+/g, "") === normKey) ??
+            res.items.find((i) => Boolean(i.poster));
+          if (match?.poster) {
+            resolvedPoster = match.poster;
+            break;
+          }
+        } catch {
+          // Try next source
+        }
+      }
+    }
+
+    if (resolvedPoster) {
+      downloads.set(
+        downloads().map((d) =>
+          d.title.trim() === key && !d.poster ? { ...d, poster: resolvedPoster } : d,
+        ),
+      );
+      schedulePersist();
+    }
+  }
 }
 
 export async function deleteDownload(taskId: string): Promise<void> {
@@ -913,6 +989,7 @@ export function importUserBackupJson(raw: string): void {
 /** Deterministic reset helper for unit/UI tests. */
 export function resetStoreForTest(): void {
   ++discoverRequestId;
+  posterBackfillAttempted.clear();
   const def = defaultState();
   batch(() => {
     activeRoute.set("discover");

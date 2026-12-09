@@ -98,7 +98,7 @@ export function parseM3uWithNative(content: string): IptvParsedChannel[] | null 
  */
 export function buildProxiedImageUrl(
   rawUrl?: string,
-  options?: { hd?: boolean },
+  options?: { hd?: boolean; proxyAll?: boolean },
 ): string | undefined {
   if (!rawUrl) return undefined;
   if (!(rawUrl.startsWith("http://") || rawUrl.startsWith("https://"))) {
@@ -120,6 +120,9 @@ export function buildProxiedImageUrl(
     return `${origin}/stream?url=${encodeURIComponent(stable)}&ref=${encodeURIComponent(
       "https://movie.douban.com/",
     )}`;
+  }
+  if (options?.proxyAll) {
+    return `${origin}/stream?url=${encodeURIComponent(target)}`;
   }
   return target;
 }

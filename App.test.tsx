@@ -343,3 +343,64 @@ test("DownloadsPage groups same-series episodes into a magazine booklet and open
   await app.press("id:download-episode-play-dl-1");
   await app.waitFor("id:cinema-player-viewport");
 });
+
+test("legacy cached collections without stored poster automatically backfill cover art via CMS", async () => {
+  resetStoreForTest();
+  let lookedUp = false;
+  const app = await open("./App.tsx", {
+    width: 1240,
+    height: 800,
+    platform: "windows",
+    modules: {
+      "libretv-native": {
+        "LibreTvNative.httpGet": (url: string) => {
+          if (url.includes("ids=1") || url.includes("wd=")) {
+            lookedUp = true;
+            return JSON.stringify({
+              list: [
+                {
+                  vod_id: 1,
+                  vod_name: "庆余年 第一季",
+                  vod_pic: "https://example.test/qyn-cover.jpg",
+                },
+              ],
+            });
+          }
+          return JSON.stringify({ subjects: [] });
+        },
+      },
+    },
+    storage: {
+      "libretv.desktop.state.v1": JSON.stringify({
+        downloads: [
+          {
+            id: "legacy-1",
+            title: "庆余年 第一季",
+            episodeTitle: "第01集",
+            sourceId: "ffzy",
+            sourceName: "非凡影视",
+            vodId: "1",
+            episodeIndex: 0,
+            streamUrl: "https://example.test/1.m3u8",
+            status: "completed",
+            progress: 100,
+            completedSegments: 10,
+            totalSegments: 10,
+            bytesDownloaded: 120_000_000,
+            speedBytesPerSec: 0,
+            localPath: "C:\\downloads\\legacy1\\index.m3u8",
+            createdAt: 100,
+          },
+        ],
+      }),
+    },
+  });
+
+  await app.press("id:nav-tab-downloads");
+  await app.waitFor("id:download-booklet-庆余年 第一季");
+  await app.waitUntil(() => {
+    const raw = app.storage()["libretv.desktop.state.v1"];
+    return Boolean(raw && raw.includes("https://example.test/qyn-cover.jpg"));
+  });
+  expect(lookedUp).toBe(true);
+});

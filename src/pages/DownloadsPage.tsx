@@ -2,6 +2,7 @@ import { Scroll, Text, View, computed, effect, signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { DownloadTask } from "../types";
 import {
+  backfillDownloadPosters,
   deleteDownload,
   deleteDownloadCollection,
   discoverItems,
@@ -11,6 +12,7 @@ import {
   pauseDownload,
   playLocalDownload,
   resumeDownload,
+  searchGroups,
 } from "../store";
 import { getDownloadsRootDir } from "../services/downloader";
 import { MOTION_CLASS, createPageMotion } from "../motion";
@@ -100,7 +102,8 @@ export function groupDownloadCollections(
       if (t.createdAt > latestCreatedAt) latestCreatedAt = t.createdAt;
     }
 
-    if (!poster) poster = fallbackPosters[key];
+    const normKey = key.toLowerCase().replace(/\s+/g, "");
+    if (!poster) poster = fallbackPosters[normKey] ?? fallbackPosters[key];
 
     collections.push({
       key,
@@ -132,18 +135,21 @@ export function DownloadsPage() {
 
   effect(() => {
     void pageMotion.play("fadeInUp", { duration: 220 });
+    void backfillDownloadPosters();
   });
 
   const fallbackPosters = computed<Record<string, string>>(() => {
     const map: Record<string, string> = {};
-    for (const h of history()) {
-      const k = h.title.trim();
-      if (h.poster && !map[k]) map[k] = h.poster;
-    }
-    for (const d of discoverItems()) {
-      const k = d.title.trim();
-      if (d.poster && !map[k]) map[k] = d.poster;
-    }
+    const put = (title: string, poster?: string) => {
+      if (!poster) return;
+      const raw = title.trim();
+      const norm = raw.toLowerCase().replace(/\s+/g, "");
+      if (raw && !map[raw]) map[raw] = poster;
+      if (norm && !map[norm]) map[norm] = poster;
+    };
+    for (const h of history()) put(h.title, h.poster);
+    for (const g of searchGroups()) put(g.title, g.poster);
+    for (const d of discoverItems()) put(d.title, d.poster);
     return map;
   });
 
