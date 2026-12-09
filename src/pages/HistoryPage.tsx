@@ -115,14 +115,17 @@ export function HistoryPage() {
             />
           }
         >
-          <View class="flex-row flex-wrap gap-4">
+          <View
+            class="grid w-full gap-4"
+            style={{ gridTemplateColumns: "repeat(auto-fill, minmax(380px, 1fr))" }}
+          >
             {visibleRecords().map((rec) => {
               const pct =
                 rec.durationSec > 0
                   ? Math.min(100, Math.round((rec.positionSec / rec.durationSec) * 100))
                   : 0;
               return (
-                <Surface class="w-full md:w-[48%] gap-3">
+                <Surface class="w-full min-w-0 gap-3">
                   <View class="flex-row items-center gap-3.5">
                     <PosterImage
                       src={rec.poster}

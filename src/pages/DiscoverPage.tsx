@@ -102,7 +102,7 @@ export function DiscoverPage() {
               <View class="absolute inset-0 bg-gradient-to-t from-background via-background/30 to-transparent" />
               <View class="absolute inset-0 bg-gradient-to-r from-background/85 via-background/30 to-transparent" />
 
-              <View class="relative z-10 h-full justify-end px-8 pb-6 pt-24">
+              <View class="relative z-10 mx-auto h-full w-full max-w-[1400px] justify-end px-8 pb-6 pt-24">
                 <View class="flex-row items-end justify-between gap-6">
                   <View class="max-w-xl gap-2.5">
                     <View class="flex-row items-center gap-2">
@@ -178,7 +178,7 @@ export function DiscoverPage() {
           )}
         </If>
 
-        <View class="gap-8 px-8 pt-2">
+        <View class="mx-auto w-full max-w-[1400px] gap-8 px-8 pt-2">
           {/* Continue Watching Strip */}
           <If when={history().length > 0}>
             <View class="gap-3">
@@ -264,11 +264,14 @@ export function DiscoverPage() {
             <If
               when={!discoverLoading()}
               else={
-                <View class="flex-row flex-wrap gap-4">
+                <View
+                  class="grid w-full gap-4"
+                  style={{ gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))" }}
+                >
                   {[0, 1, 2, 3, 4, 5].map(() => (
-                    <View class="w-40 gap-2">
-                      <Skeleton class="h-56 w-40 rounded-(--radius-lg)" />
-                      <Skeleton class="h-4 w-28" />
+                    <View class="w-full min-w-0 gap-2">
+                      <Skeleton class="aspect-[5/7] w-full rounded-(--radius-lg)" />
+                      <Skeleton class="h-4 w-3/4" />
                     </View>
                   ))}
                 </View>
@@ -278,7 +281,11 @@ export function DiscoverPage() {
                 when={discoverItems().length > 0}
                 else={<Empty icon="film" title="该分类暂无条目" description="请切换其他分类或榜单数据源。" />}
               >
-                <View class="flex-row flex-wrap gap-4">
+                <View
+                  testID="discover-poster-grid"
+                  class="grid w-full gap-4"
+                  style={{ gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))" }}
+                >
                   {discoverItems().map((card, idx) => {
                     const m = cardMotions[idx];
                     return (
@@ -286,9 +293,9 @@ export function DiscoverPage() {
                         testID={`discover-card-${card.id}`}
                         onPress={() => void openDetailFromCard(card)}
                         style={m ? m.style : undefined}
-                        class={`group w-40 gap-2 text-left ${MOTION_CLASS.cardHover}`}
+                        class={`group w-full min-w-0 gap-2 text-left ${MOTION_CLASS.cardHover}`}
                       >
-                        <View class="relative h-56 w-40 overflow-hidden rounded-(--radius-lg) border border-border bg-card group-hover:border-foreground/35">
+                        <View class="relative aspect-[5/7] w-full overflow-hidden rounded-(--radius-lg) border border-border bg-card group-hover:border-foreground/35">
                           <PosterImage src={card.poster} title={card.title} class="size-full" />
                           <View class="absolute right-2 top-2 rounded-full bg-background/85 px-2 py-0.5 border border-border">
                             <Text class="font-mono text-xs font-semibold text-foreground">

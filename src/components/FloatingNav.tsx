@@ -39,14 +39,13 @@ export function FloatingNav(props: { onFocusSearch?: () => void }) {
   return (
     <View
       desktop={{ windowDrag: true }}
-      class="h-20 w-full flex-row items-center gap-2 pl-3"
-      style={{ paddingRight: win.titleBar().right + 12 }}
+      class="h-16 w-full flex-row items-center gap-3 px-3"
     >
-      {/* Left flexible drag region (shrinks smoothly on narrow windows so center nav never collides with right tools) */}
+      {/* Left flexible drag region: balances the right column so the nav capsule stays centered when space allows */}
       <View desktop={{ windowDrag: true }} class="h-full min-w-2 flex-1" />
 
       {/* Center floating Apple Liquid Glass navigation capsule */}
-      <View class="shrink-0">
+      <View testID="floating-nav-center" class="shrink-0">
         <Tabs
           variant="glass"
           accessibilityLabel="主导航"
@@ -98,60 +97,63 @@ export function FloatingNav(props: { onFocusSearch?: () => void }) {
       </Tabs>
       </View>
 
-      {/* Right flexible drag region preventing overlap between nav tabs and right utilities */}
-      <View desktop={{ windowDrag: true }} class="h-full min-w-2 flex-1" />
-
-      {/* Right floating utility capsules (shrink-0 guarantees zero overlap at minimum window width) */}
-      <View class="shrink-0 flex-row items-center justify-end gap-2">
-        <BaseButton
-          accessibilityLabel="全局搜索 Ctrl+K"
-          testID="nav-quick-search"
-          onPress={() => {
-            navigate("search");
-            props.onFocusSearch?.();
-          }}
-          class={`relative h-9 flex-row items-center gap-1.5 rounded-full px-3 ${MOTION_CLASS.controlPress}`}
-        >
-          <LiquidGlassBackdrop pill />
-          <Icon name="search" size={13} color="foreground" />
-          <Text class="font-mono text-xs text-foreground/80">Ctrl+K</Text>
-        </BaseButton>
-
-        <IconButton
-          icon={isDark() ? "moon" : "sun"}
-          variant="glass"
-          size="lg"
-          pill
-          testID="nav-theme-toggle"
-          accessibilityLabel="切换浅色或深色主题"
-          onPress={toggleQuickTheme}
-        />
-
-        <If when={win.titleBar().right === 0}>
-        <GlassSurface pill class="h-8 flex-row items-center px-1 gap-0.5">
-          <View
-            desktop={{ windowControl: "minimize" }}
-            accessibilityLabel="最小化窗口"
-            class="size-6 items-center justify-center rounded-full hover:bg-foreground/10"
+      {/* Right flexible column: drag area + utility capsules + native caption inset */}
+      <View
+        desktop={{ windowDrag: true }}
+        class="h-full flex-1 flex-row items-center justify-end"
+        style={{ paddingRight: win.titleBar().right }}
+      >
+        <View class="shrink-0 flex-row items-center gap-2">
+          <BaseButton
+            accessibilityLabel="全局搜索 Ctrl+K"
+            testID="nav-quick-search"
+            onPress={() => {
+              navigate("search");
+              props.onFocusSearch?.();
+            }}
+            class={`relative h-9 flex-row items-center gap-1.5 rounded-full px-3 ${MOTION_CLASS.controlPress}`}
           >
-            <Icon name="minus" size={12} color="muted-foreground" />
-          </View>
-          <View
-            desktop={{ windowControl: "maximize" }}
-            accessibilityLabel="最大化或还原窗口"
-            class="size-6 items-center justify-center rounded-full hover:bg-foreground/10"
-          >
-            <Icon name="maximize" size={11} color="muted-foreground" />
-          </View>
-          <View
-            desktop={{ windowControl: "close" }}
-            accessibilityLabel="关闭窗口"
-            class="size-6 items-center justify-center rounded-full hover:bg-foreground/15"
-          >
-            <Icon name="x" size={12} color="muted-foreground" />
-          </View>
-        </GlassSurface>
-        </If>
+            <LiquidGlassBackdrop pill />
+            <Icon name="search" size={13} color="foreground" />
+            <Text class="font-mono text-xs text-foreground/80">Ctrl+K</Text>
+          </BaseButton>
+
+          <IconButton
+            icon={isDark() ? "moon" : "sun"}
+            variant="glass"
+            size="lg"
+            pill
+            testID="nav-theme-toggle"
+            accessibilityLabel="切换浅色或深色主题"
+            onPress={toggleQuickTheme}
+          />
+
+          <If when={win.titleBar().right === 0}>
+          <GlassSurface pill class="h-8 flex-row items-center px-1 gap-0.5">
+            <View
+              desktop={{ windowControl: "minimize" }}
+              accessibilityLabel="最小化窗口"
+              class="size-6 items-center justify-center rounded-full hover:bg-foreground/10"
+            >
+              <Icon name="minus" size={12} color="muted-foreground" />
+            </View>
+            <View
+              desktop={{ windowControl: "maximize" }}
+              accessibilityLabel="最大化或还原窗口"
+              class="size-6 items-center justify-center rounded-full hover:bg-foreground/10"
+            >
+              <Icon name="maximize" size={11} color="muted-foreground" />
+            </View>
+            <View
+              desktop={{ windowControl: "close" }}
+              accessibilityLabel="关闭窗口"
+              class="size-6 items-center justify-center rounded-full hover:bg-foreground/15"
+            >
+              <Icon name="x" size={12} color="muted-foreground" />
+            </View>
+          </GlassSurface>
+          </If>
+        </View>
       </View>
     </View>
   );

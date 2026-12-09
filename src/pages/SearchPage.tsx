@@ -95,9 +95,12 @@ export function SearchPage() {
 
         {/* Loading skeletons */}
         <If when={searchLoading()}>
-          <View class="flex-row flex-wrap gap-4">
+          <View
+            class="grid w-full gap-4"
+            style={{ gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))" }}
+          >
             {[0, 1, 2, 3, 4, 5].map(() => (
-              <Surface class="w-80 gap-3">
+              <Surface class="w-full min-w-0 gap-3">
                 <View class="flex-row gap-3">
                   <Skeleton class="h-28 w-20 rounded-(--radius)" />
                   <View class="flex-1 gap-2">
@@ -146,14 +149,17 @@ export function SearchPage() {
               {`聚合结果 ${searchGroups().length} 部`}
             </Text>
 
-            <View class="flex-row flex-wrap gap-4">
+            <View
+              class="grid w-full gap-4"
+              style={{ gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))" }}
+            >
               {searchGroups().map((group, idx) => {
                 const m = cardMotions[idx];
                 const primary = group.sources[0];
                 return (
                   <Surface
                     style={m ? m.style : undefined}
-                    class="w-full md:w-[48%] lg:w-[32%] gap-3 hover:border-foreground/30"
+                    class="w-full min-w-0 gap-3 hover:border-foreground/30"
                   >
                     <BaseButton
                       testID={`search-group-${group.key}`}

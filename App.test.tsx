@@ -92,6 +92,76 @@ test("renders Discover monochrome Liquid Glass shell and navigates all tabs", as
   expect(app.texts()).toContain("非凡影视");
 });
 
+test("Discover poster grid stretches elastically across rows and FloatingNav stays balanced without overlap", async () => {
+  resetStoreForTest();
+  const subjects = Array.from({ length: 12 }, (_, i) => ({
+    id: `grid-${i + 1}`,
+    title: `测试影片 ${i + 1}`,
+    rate: "8.5",
+  }));
+
+  // 1060px width (where fixed w-40 previously left a ~132px empty gap on the right)
+  const app1060 = await open("./App.tsx", {
+    width: 1060,
+    height: 800,
+    platform: "windows",
+    modules: {
+      "libretv-native": {
+        "LibreTvNative.httpGet": () => JSON.stringify({ subjects }),
+      },
+    },
+  });
+  await app1060.waitFor("id:discover-poster-grid");
+  const grid1060 = app1060.layout("id:discover-poster-grid")!;
+  const firstRowCards = subjects
+    .map((s) => app1060.layout(`id:discover-card-douban-${s.id}`))
+    .filter((b): b is NonNullable<typeof b> => Boolean(b));
+  const row0Y = Math.min(...firstRowCards.map((b) => b.y));
+  const row0 = firstRowCards
+    .filter((b) => Math.abs(b.y - row0Y) < 2)
+    .sort((a, b) => a.x - b.x);
+  expect(row0.length).toBeGreaterThanOrEqual(5);
+  // First and last cards in row 0 must align flush with the grid's left and right edges (no empty right strip)
+  expect(Math.abs(row0[0].x - grid1060.x)).toBeLessThan(2);
+  const lastRight = row0[row0.length - 1].x + row0[row0.length - 1].width;
+  expect(Math.abs(lastRight - (grid1060.x + grid1060.width))).toBeLessThan(2);
+  // Cards stretch elastically to equal widths
+  expect(Math.abs(row0[0].width - row0[row0.length - 1].width)).toBeLessThan(2);
+  expect(row0[0].width).toBeGreaterThanOrEqual(160);
+
+  // FloatingNav center capsule must not overlap quick search at 960px minimum width
+  const app960 = await open("./App.tsx", {
+    width: 960,
+    height: 640,
+    platform: "windows",
+    modules: {
+      "libretv-native": {
+        "LibreTvNative.httpGet": () => JSON.stringify({ subjects }),
+      },
+    },
+  });
+  await app960.waitFor("id:floating-nav-center");
+  const nav960 = app960.layout("id:floating-nav-center")!;
+  const search960 = app960.layout("id:nav-quick-search")!;
+  expect(nav960.x + nav960.width).toBeLessThanOrEqual(search960.x);
+
+  // At 1240px default width, FloatingNav center capsule should be centered in the window
+  const app1240 = await open("./App.tsx", {
+    width: 1240,
+    height: 800,
+    platform: "windows",
+    modules: {
+      "libretv-native": {
+        "LibreTvNative.httpGet": () => JSON.stringify({ subjects }),
+      },
+    },
+  });
+  await app1240.waitFor("id:floating-nav-center");
+  const nav1240 = app1240.layout("id:floating-nav-center")!;
+  const navMid = nav1240.x + nav1240.width / 2;
+  expect(Math.abs(navMid - 620)).toBeLessThan(4);
+});
+
 test("recommendations deduplicate, limit results and replace the lead item", () => {
   const pool = CURATED_DISCOVER_CATALOG;
   const mixed = mixDiscoverCards([...pool, ...pool], pool[0].id);
