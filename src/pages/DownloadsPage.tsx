@@ -56,96 +56,103 @@ export function DownloadsPage() {
             />
           }
         >
+          {/* Keyed <Each> keeps each row's Surface & GPU glass shader mounted across progress ticks (zero flicker). */}
           <View class="gap-3">
-            {downloads().map((task) => {
-              const statusText =
-                task.status === "completed"
-                  ? "已完成 · 本地可播"
-                  : task.status === "downloading"
-                    ? `下载中 ${task.progress}% (${formatBytes(task.speedBytesPerSec)}/s · ${task.completedSegments}/${task.totalSegments})`
-                    : task.status === "paused"
-                      ? `已暂停 (${task.progress}%)`
-                      : task.status === "failed"
-                        ? `失败：${task.error ?? "网络错误"}`
-                        : "排队中";
+            <Each of={downloads()} key={(t) => t.id}>
+              {(task) => {
+                const statusText = () => {
+                  const t = task();
+                  return t.status === "completed"
+                    ? "已完成 · 本地可播"
+                    : t.status === "downloading"
+                      ? t.totalSegments > 0
+                        ? `下载中 ${t.progress}% (${formatBytes(t.speedBytesPerSec)}/s · ${t.completedSegments}/${t.totalSegments})`
+                        : "正在解析分片线路..."
+                      : t.status === "paused"
+                        ? `已暂停 (${t.progress}%)`
+                        : t.status === "failed"
+                          ? `失败：${t.error ?? "网络错误"}`
+                          : "排队中";
+                };
 
-              return (
-                <Surface class="gap-3">
-                  <View class="flex-row items-center justify-between gap-4">
-                    <View class="flex-1 gap-1">
-                      <View class="flex-row items-center gap-2">
-                        <Text class="text-sm font-semibold text-foreground">
-                          {`${task.title} · ${task.episodeTitle}`}
-                        </Text>
-                        <Badge
-                          variant={
-                            task.status === "completed"
-                              ? "success"
-                              : task.status === "failed"
-                                ? "destructive"
-                                : "neutral"
-                          }
-                          label={task.sourceName}
-                        />
+                return (
+                  <Surface class="gap-3">
+                    <View class="flex-row items-center justify-between gap-4">
+                      <View class="flex-1 gap-1">
+                        <View class="flex-row items-center gap-2">
+                          <Text class="text-sm font-semibold text-foreground">
+                            {`${task().title} · ${task().episodeTitle}`}
+                          </Text>
+                          <Badge
+                            variant={
+                              task().status === "completed"
+                                ? "success"
+                                : task().status === "failed"
+                                  ? "destructive"
+                                  : "neutral"
+                            }
+                            label={task().sourceName}
+                          />
+                        </View>
+                        <Text class="text-xs text-muted-foreground">{statusText()}</Text>
                       </View>
-                      <Text class="text-xs text-muted-foreground">{statusText}</Text>
+
+                      <View class="flex-row items-center gap-2">
+                        <Text class="font-mono text-xs text-muted-foreground">
+                          {formatBytes(task().bytesDownloaded)}
+                        </Text>
+
+                        <If when={task().status === "downloading"}>
+                          <Button
+                            size="xs"
+                            pill
+                            variant="outline"
+                            onPress={() => pauseDownload(task().id)}
+                          >
+                            暂停
+                          </Button>
+                        </If>
+
+                        <If when={task().status === "paused" || task().status === "failed"}>
+                          <Button
+                            size="xs"
+                            pill
+                            variant="outline"
+                            onPress={() => resumeDownload(task().id)}
+                          >
+                            继续
+                          </Button>
+                        </If>
+
+                        <If when={task().status === "completed"}>
+                          <Button
+                            size="xs"
+                            pill
+                            variant="primary"
+                            icon="play"
+                            onPress={() => playLocalDownload(task())}
+                          >
+                            本地播放
+                          </Button>
+                        </If>
+
+                        <Button
+                          size="xs"
+                          pill
+                          variant="ghost"
+                          icon="trash"
+                          onPress={() => void deleteDownload(task().id)}
+                        >
+                          删除
+                        </Button>
+                      </View>
                     </View>
 
-                    <View class="flex-row items-center gap-2">
-                      <Text class="font-mono text-xs text-muted-foreground">
-                        {formatBytes(task.bytesDownloaded)}
-                      </Text>
-
-                      <If when={task.status === "downloading"}>
-                        <Button
-                          size="xs"
-                          pill
-                          variant="outline"
-                          onPress={() => pauseDownload(task.id)}
-                        >
-                          暂停
-                        </Button>
-                      </If>
-
-                      <If when={task.status === "paused" || task.status === "failed"}>
-                        <Button
-                          size="xs"
-                          pill
-                          variant="outline"
-                          onPress={() => resumeDownload(task.id)}
-                        >
-                          继续
-                        </Button>
-                      </If>
-
-                      <If when={task.status === "completed"}>
-                        <Button
-                          size="xs"
-                          pill
-                          variant="primary"
-                          icon="play"
-                          onPress={() => playLocalDownload(task)}
-                        >
-                          本地播放
-                        </Button>
-                      </If>
-
-                      <Button
-                        size="xs"
-                        pill
-                        variant="ghost"
-                        icon="trash"
-                        onPress={() => void deleteDownload(task.id)}
-                      >
-                        删除
-                      </Button>
-                    </View>
-                  </View>
-
-                  <ProgressBar value={task.progress} heightClass="h-1.5" />
-                </Surface>
-              );
-            })}
+                    <ProgressBar value={task().progress} heightClass="h-1.5" />
+                  </Surface>
+                );
+              }}
+            </Each>
           </View>
         </If>
       </View>

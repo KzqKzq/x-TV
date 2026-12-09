@@ -451,7 +451,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                             const activeAlt =
                               sess().alternatives.find((a) => a.sourceId === sess().sourceId) ??
                               sess().alternatives[0];
-                            if (activeAlt) enqueueDownload(activeAlt, sess().episodeIndex);
+                            if (activeAlt) enqueueDownload(activeAlt, sess().episodeIndex, sess().alternatives);
                           }}
                         >
                           缓存当前集

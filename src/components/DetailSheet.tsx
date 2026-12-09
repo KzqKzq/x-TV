@@ -106,7 +106,7 @@ export function DetailSheet() {
                     onPress={() => {
                       const item = activeItem();
                       if (!item) return;
-                      enqueueDownload(item, selectedEpIdx());
+                      enqueueDownload(item, selectedEpIdx(), group().sources);
                     }}
                   >
                     离线缓存本集

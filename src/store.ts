@@ -521,12 +521,29 @@ export function saveSkipMarkers(showTitle: string, patch: Partial<SkipMarkers>):
   schedulePersist();
 }
 
-export function enqueueDownload(item: VodItem, episodeIndex: number): void {
-  const ep = item.episodes[episodeIndex];
+export function enqueueDownload(
+  item: VodItem,
+  episodeIndex: number,
+  alternatives: VodItem[] = [],
+): void {
+  const ep = item.episodes[episodeIndex] ?? item.episodes[0];
   if (!ep) {
     showToast("该分集暂无可缓存地址", { tone: "warning" });
     return;
   }
+  const fallbackSources = alternatives
+    .filter((alt) => alt.sourceId !== item.sourceId)
+    .map((alt) => {
+      const altEp =
+        alt.episodes.find((e) => e.title === ep.title) ??
+        alt.episodes[episodeIndex] ??
+        alt.episodes[0];
+      return altEp?.url
+        ? { sourceId: alt.sourceId, sourceName: alt.sourceName, streamUrl: altEp.url }
+        : null;
+    })
+    .filter((x): x is { sourceId: string; sourceName: string; streamUrl: string } => Boolean(x));
+
   const task: DownloadTask = {
     id: `dl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     title: item.title,
@@ -536,6 +553,7 @@ export function enqueueDownload(item: VodItem, episodeIndex: number): void {
     vodId: item.id,
     episodeIndex,
     streamUrl: ep.url,
+    fallbackSources,
     status: "downloading",
     progress: 0,
     completedSegments: 0,

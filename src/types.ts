@@ -112,6 +112,7 @@ export interface DownloadTask {
   vodId: string;
   episodeIndex: number;
   streamUrl: string;
+  fallbackSources?: Array<{ sourceId: string; sourceName: string; streamUrl: string }>;
   status: DownloadStatus;
   progress: number;
   completedSegments: number;

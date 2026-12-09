@@ -21,16 +21,45 @@ function resolveUrl(base: string, rel: string): string {
   }
 }
 
-async function fetchBinary(url: string, signal: AbortSignal): Promise<Uint8Array> {
+function formatDownloadError(err: unknown, triedCount: number): string {
+  const raw = err instanceof Error ? err.message : String(err ?? "网络错误");
+  const suffix = triedCount > 1 ? `（已自动尝试 ${triedCount} 条线路均不可用）` : "（请切换其他片源线路重试）";
+  if (raw.includes("502") || raw.includes("503") || raw.includes("504")) {
+    return `片源 CDN 节点返回 502/源站异常${suffix}`;
+  }
+  if (raw.includes("404") || raw.includes("403")) {
+    return `片源地址已失效或被拒绝访问${suffix}`;
+  }
+  if (raw.toLowerCase().includes("timeout") || raw.includes("超时")) {
+    return `片源节点连接超时${suffix}`;
+  }
+  return triedCount > 1 ? `${raw}${suffix}` : raw;
+}
+
+async function fetchBinaryWithRetry(url: string, signal: AbortSignal): Promise<Uint8Array> {
   // Route remote fetches through the local Rust proxy when available so User-Agent, Referer, upstream proxy, and retries apply.
   const targetUrl =
     url.startsWith("http://127.0.0.1:") || url.startsWith("http://localhost:")
       ? url
       : buildPlayableStreamUrl(url, { stripAds: false });
-  const res = await fetch(targetUrl, { signal });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const buf = await res.arrayBuffer();
-  return new Uint8Array(buf);
+
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (signal.aborted) throw new Error("已取消");
+    try {
+      const res = await fetch(targetUrl, { signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const buf = await res.arrayBuffer();
+      return new Uint8Array(buf);
+    } catch (err) {
+      lastErr = err;
+      if (signal.aborted) throw err;
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error("分片下载失败");
 }
 
 interface ParsedSegment {
@@ -87,7 +116,20 @@ function buildLocalVodManifest(
 }
 
 async function resolveMediaPlaylist(url: string, depth = 0): Promise<{ finalUrl: string; body: string }> {
-  const body = await nativeHttpGet(url, {}, 12000);
+  let lastErr: unknown;
+  let body = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      body = await nativeHttpGet(url, {}, 12000);
+      lastErr = undefined;
+      break;
+    } catch (err) {
+      lastErr = err;
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 300));
+    }
+  }
+  if (lastErr) throw lastErr;
+
   if (depth < 2 && body.includes("#EXT-X-STREAM-INF")) {
     const lines = body.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
@@ -100,7 +142,7 @@ async function resolveMediaPlaylist(url: string, depth = 0): Promise<{ finalUrl:
   return { finalUrl: url, body };
 }
 
-/** Downloads an HLS or direct MP4 episode into local storage with concurrent segment fetching. */
+/** Downloads an HLS or direct MP4 episode into local storage with automatic source failover and throttled UI progress. */
 export async function runDownloadTask(
   task: DownloadTask,
   options: {
@@ -114,88 +156,139 @@ export async function runDownloadTask(
   const root = getDownloadsRootDir();
   const safeName = `${task.title}-${task.episodeTitle}`.replace(/[\\/:*?"<>|\s]+/g, "_");
 
+  // Build ordered candidate list: primary source first, followed by deduplicated backup sources for the same episode.
+  const candidates: Array<{ sourceId: string; sourceName: string; streamUrl: string }> = [
+    { sourceId: task.sourceId, sourceName: task.sourceName, streamUrl: task.streamUrl },
+  ];
+  for (const fb of task.fallbackSources ?? []) {
+    if (fb.streamUrl && !candidates.some((c) => c.streamUrl === fb.streamUrl)) {
+      candidates.push(fb);
+    }
+  }
+
   options.onUpdate({ status: "downloading", error: undefined, speedBytesPerSec: 0 });
 
   try {
     await mkdir(root, { recursive: true });
 
-    if (!task.streamUrl.toLowerCase().includes(".m3u8")) {
-      const bytes = await fetchBinary(task.streamUrl, controller.signal);
-      const outPath = path.join(root, `${safeName}-${task.id}.mp4`);
-      await writeFile(outPath, bytes);
-      options.onUpdate({
-        status: "completed",
-        progress: 100,
-        completedSegments: 1,
-        totalSegments: 1,
-        bytesDownloaded: bytes.byteLength,
-        localPath: outPath,
-        speedBytesPerSec: 0,
-      });
-      return;
-    }
+    let lastErr: unknown;
+    let tried = 0;
 
-    const { finalUrl, body } = await resolveMediaPlaylist(task.streamUrl);
-    const filtered = options.stripAds ? stripAdsNative(body, finalUrl).content : body;
-    const segments = parseMediaSegments(filtered, finalUrl);
+    for (const candidate of candidates) {
+      if (controller.signal.aborted) return;
+      tried++;
 
-    if (segments.length === 0) {
-      throw new Error("未在 M3U8 中解析到视频分片");
-    }
-
-    const chunks: Array<Uint8Array | null> = new Array(segments.length).fill(null);
-    let completed = 0;
-    let totalBytes = 0;
-    let cursor = 0;
-    const t0 = Date.now();
-    const concurrency = Math.min(4, segments.length);
-
-    options.onUpdate({ totalSegments: segments.length, completedSegments: 0, progress: 0 });
-
-    const worker = async () => {
-      while (!controller.signal.aborted) {
-        const idx = cursor++;
-        if (idx >= segments.length) break;
-        const data = await fetchBinary(segments[idx].url, controller.signal);
-        chunks[idx] = data;
-        completed++;
-        totalBytes += data.byteLength;
-        const elapsedSec = Math.max(0.2, (Date.now() - t0) / 1000);
+      if (candidate.streamUrl !== task.streamUrl) {
         options.onUpdate({
-          completedSegments: completed,
-          totalSegments: segments.length,
-          bytesDownloaded: totalBytes,
-          speedBytesPerSec: Math.round(totalBytes / elapsedSec),
-          progress: Math.round((completed / segments.length) * 100),
+          sourceId: candidate.sourceId,
+          sourceName: candidate.sourceName,
+          streamUrl: candidate.streamUrl,
+          progress: 0,
+          completedSegments: 0,
+          totalSegments: 0,
+          bytesDownloaded: 0,
+          speedBytesPerSec: 0,
         });
       }
-    };
 
-    await Promise.all(Array.from({ length: concurrency }, () => worker()));
-    if (controller.signal.aborted) return;
+      try {
+        if (!candidate.streamUrl.toLowerCase().includes(".m3u8")) {
+          const bytes = await fetchBinaryWithRetry(candidate.streamUrl, controller.signal);
+          if (controller.signal.aborted) return;
+          const outPath = path.join(root, `${safeName}-${task.id}.mp4`);
+          await writeFile(outPath, bytes);
+          options.onUpdate({
+            status: "completed",
+            progress: 100,
+            completedSegments: 1,
+            totalSegments: 1,
+            bytesDownloaded: bytes.byteLength,
+            localPath: outPath,
+            speedBytesPerSec: 0,
+          });
+          return;
+        }
 
-    const merged = new Uint8Array(totalBytes);
-    let offset = 0;
-    for (const part of chunks) {
-      if (!part) continue;
-      merged.set(part, offset);
-      offset += part.byteLength;
+        const { finalUrl, body } = await resolveMediaPlaylist(candidate.streamUrl);
+        if (controller.signal.aborted) return;
+        const filtered = options.stripAds ? stripAdsNative(body, finalUrl).content : body;
+        const segments = parseMediaSegments(filtered, finalUrl);
+
+        if (segments.length === 0) {
+          throw new Error("未在 M3U8 中解析到视频分片");
+        }
+
+        const chunks: Array<Uint8Array | null> = new Array(segments.length).fill(null);
+        let completed = 0;
+        let totalBytes = 0;
+        let cursor = 0;
+        let lastEmitAt = 0;
+        const t0 = Date.now();
+        const concurrency = Math.min(4, segments.length);
+
+        options.onUpdate({ totalSegments: segments.length, completedSegments: 0, progress: 0 });
+
+        const worker = async () => {
+          while (!controller.signal.aborted) {
+            const idx = cursor++;
+            if (idx >= segments.length) break;
+            const data = await fetchBinaryWithRetry(segments[idx].url, controller.signal);
+            chunks[idx] = data;
+            completed++;
+            totalBytes += data.byteLength;
+            const now = Date.now();
+            // Throttle progress updates to ~4Hz to keep UI fluid without repaint storms.
+            if (completed === segments.length || now - lastEmitAt >= 250) {
+              lastEmitAt = now;
+              const elapsedSec = Math.max(0.2, (now - t0) / 1000);
+              options.onUpdate({
+                completedSegments: completed,
+                totalSegments: segments.length,
+                bytesDownloaded: totalBytes,
+                speedBytesPerSec: Math.round(totalBytes / elapsedSec),
+                progress: Math.round((completed / segments.length) * 100),
+              });
+            }
+          }
+        };
+
+        await Promise.all(Array.from({ length: concurrency }, () => worker()));
+        if (controller.signal.aborted) return;
+
+        const merged = new Uint8Array(totalBytes);
+        let offset = 0;
+        for (const part of chunks) {
+          if (!part) continue;
+          merged.set(part, offset);
+          offset += part.byteLength;
+        }
+
+        const baseFile = `${safeName}-${task.id}`;
+        const tsFileName = `${baseFile}.ts`;
+        const tsPath = path.join(root, tsFileName);
+        const m3u8Path = path.join(root, `${baseFile}.m3u8`);
+        await writeFile(tsPath, merged);
+        const manifest = buildLocalVodManifest(tsFileName, segments, chunks);
+        await writeFile(m3u8Path, manifest);
+
+        options.onUpdate({
+          status: "completed",
+          progress: 100,
+          completedSegments: segments.length,
+          totalSegments: segments.length,
+          bytesDownloaded: totalBytes,
+          localPath: m3u8Path,
+          speedBytesPerSec: 0,
+        });
+        return;
+      } catch (err) {
+        if (controller.signal.aborted) throw err;
+        lastErr = err;
+        // Try next backup source if available
+      }
     }
 
-    const baseFile = `${safeName}-${task.id}`;
-    const tsFileName = `${baseFile}.ts`;
-    const tsPath = path.join(root, tsFileName);
-    const m3u8Path = path.join(root, `${baseFile}.m3u8`);
-    await writeFile(tsPath, merged);
-    const manifest = buildLocalVodManifest(tsFileName, segments, chunks);
-    await writeFile(m3u8Path, manifest);
-
-    options.onUpdate({
-      status: "completed",
-      progress: 100,
-      localPath: m3u8Path,
-      speedBytesPerSec: 0,
-    });
+    throw new Error(formatDownloadError(lastErr, tried));
   } catch (err) {
     if (controller.signal.aborted) {
       options.onUpdate({ status: "paused", speedBytesPerSec: 0 });
