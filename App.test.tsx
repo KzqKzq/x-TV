@@ -6,6 +6,7 @@ import { resetStoreForTest } from "./src/store";
 import { groupDownloadCollections } from "./src/pages/DownloadsPage";
 import {
   compareSemver,
+  getAppVersion,
   parseGithubReleaseUpdate,
   resetUpdaterForTest,
 } from "./src/services/updater";
@@ -477,14 +478,14 @@ test("in-app updater compares semver, auto-pops modal on startup, supports skip 
           if (url.includes("api.github.com/repos/")) {
             return JSON.stringify([
               {
-                tag_name: "v0.2.0",
+                tag_name: "v9.9.0",
                 body: "1. 杂志册离线合集\n2. 软件内自动更新弹窗",
-                html_url: "https://github.com/KzqKzq/x-TV/releases/tag/v0.2.0",
+                html_url: "https://github.com/KzqKzq/x-TV/releases/tag/v9.9.0",
                 assets: [
                   {
-                    name: "x-TV-v0.2.0-windows-x86_64.zip",
+                    name: "x-TV-v9.9.0-windows-x86_64.zip",
                     size: 18_500_000,
-                    browser_download_url: "https://example.test/x-TV-v0.2.0.zip",
+                    browser_download_url: "https://example.test/x-TV-v9.9.0.zip",
                   },
                 ],
               },
@@ -500,19 +501,20 @@ test("in-app updater compares semver, auto-pops modal on startup, supports skip 
   await app.clock!.runFor(1600);
   await app.waitFor("id:update-modal");
   expect(app.texts()).toContain("发现新版本");
-  expect(app.texts()).toContain("最新版本 v0.2.0");
+  expect(app.texts()).toContain("最新版本 v9.9.0");
 
   // Skipping this version dismisses the popup and persists skippedUpdateVersion
   await app.press("id:update-skip-btn");
   await app.waitUntil(() => !app.shows("id:update-modal"));
   await app.clock!.runFor(500);
-  expect(app.storage()["libretv.desktop.state.v1"]).toContain("0.2.0");
+  expect(app.storage()["libretv.desktop.state.v1"]).toContain("9.9.0");
 
   // Manual check in Settings re-opens the update popup even if version was skipped
   await app.press("id:nav-tab-settings");
   await app.waitFor("id:settings-about-card");
+  const ver = getAppVersion();
   expect(app.texts()).toContain("软件版本、自动更新与项目信息");
-  expect(app.texts()).toContain("v0.1.0 (Build 1)");
+  expect(app.texts()).toContain(`v${ver.version} (Build ${ver.build})`);
   expect(app.texts()).toContain("版本更新与自动弹窗策略");
   expect(app.texts()).toContain("https://github.com/KzqKzq/x-TV");
   expect(app.texts()).toContain("https://github.com/LibreSpark/LibreTV");
