@@ -1,140 +1,142 @@
 # x-TV (LibreTV Windows Desktop Client)
 
-基于 [Longbridge NSH (Native Shell)](https://nsh.dev/) 与 Rust 构建的桌面端影视客户端，兼容 [LibreSpark/LibreTV](https://github.com/LibreSpark/LibreTV) 生态接口与订阅格式。
+**English** | [简体中文](README.zh-CN.md)
+
+A native Windows desktop streaming & media client built with [Longbridge NSH (Native Shell)](https://nsh.dev/) and Rust, compatible with the [LibreSpark/LibreTV](https://github.com/LibreSpark/LibreTV) API ecosystem and subscription formats.
 
 > [!NOTE]
-> - **开发状态**：本项目目前处于早期测试阶段，尚未完成全部功能的完整验证，可能存在不稳定或未完善之处，欢迎提 Issue 交流反馈。
-> - **平台支持**：当前仅支持 **Windows**，后续计划适配并支持 **macOS**。
-> - **使用说明**：本项目仅用于技术学习与开源交流，客户端本身不内置、不存储任何影视或直播片源，所有订阅与接口均需用户自行配置并遵守当地法律法规。
+> - **Development Status**: This project is currently an early beta release; not all features have been exhaustively verified, and rough edges may exist. Issues and feedback are welcome.
+> - **Platform Support**: Currently supports **Windows** only. **macOS** support is planned for the future.
+> - **Disclaimer**: For technical learning and open-source exchange only. This client bundles and hosts zero video or live streams—users configure their own sources/subscriptions in compliance with local laws.
 
 ---
 
-## 界面预览
+## Screenshots
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/screenshots/discover.jpg" alt="探索发现页" />
+      <img src="docs/screenshots/discover.jpg" alt="Discover Page" />
       <br />
-      <sub><b>探索发现</b> · 高清 Hero 海报、继续观看与推荐片库</sub>
+      <sub><b>Discover</b> · High-res Hero posters, Continue Watching & curated catalogs</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/screenshots/search.jpg" alt="全网片源聚合搜索" />
+      <img src="docs/screenshots/search.jpg" alt="Multi-Source Search" />
       <br />
-      <sub><b>聚合搜索</b> · 多源 CMS 并发检索、自动去重与片源聚合</sub>
+      <sub><b>Aggregated Search</b> · Concurrent CMS search, deduplication & source grouping</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/screenshots/history.png" alt="观看历史" />
+      <img src="docs/screenshots/history.png" alt="Watch History" />
       <br />
-      <sub><b>观看历史</b> · 秒级断点续播记录与快捷筛选</sub>
+      <sub><b>Watch History</b> · Second-level resume tracking & quick filters</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/screenshots/settings.jpg" alt="设置与片源管理" />
+      <img src="docs/screenshots/settings.jpg" alt="Settings & Sources" />
       <br />
-      <sub><b>设置与片源管理</b> · 主题切换、广告过滤、订阅导入与批量探活</sub>
+      <sub><b>Settings & Sources</b> · Theme toggle, ad filter, subscription import & health checks</sub>
     </td>
   </tr>
 </table>
 
 ---
 
-## 功能特性
+## Key Features
 
-- **探索发现（Discover）**：集成豆瓣实时推荐、Bangumi 新番与影视榜单，自动将海报升级为高清原图并通过本地 Rust 代理转发（绕过防盗链），内置断点继续观看条。
-- **多源聚合搜索（Search）**：并发检索所有已启用的 Apple CMS v10 / LibreTV JSON 站点，按片名与年份自动聚合并去重，一键对比片源与选集。
-- **影院播放器（Player）**：基于 Windows WebView2 + `hls.js` 构建，支持 HLS `#EXT-X-DISCONTINUITY` 插播广告自动剔除、跨片源测速带进度无缝切换、片头/片尾跳过时间点记录、倍速播映、Web Audio 人声增益放大（50%–300%）与画中画。
-- **电视直播（Live IPTV）**：支持导入标准 `.m3u` / `.m3u8` 订阅与 XMLTV EPG 节目单，显示实时节目进度、频道分组筛选、收藏置顶、快捷换台与 `.m3u` 导出。
-- **观看历史与离线缓存（History & Downloads）**：本地秒级断点持久化；支持 M3U8 分段并发离线下载、暂停/继续与本地 Range (`206`) 流畅回放。
-- **片源健康度与双模同步（Settings）**：支持片源批量探活测速、异常梯度冷却与一键恢复，兼容导入 LibreTV JSON (`api_site`) / TVBox (`sites`/`lives`) / 接口目录配置，支持纯本地直连或可选绑定自建 LibreTV 服务端同步，支持配置数据 JSON 导入导出备份。
+- **Discover**: Integrates Douban recommendations, Bangumi seasonal anime, and curated charts with automatic high-res poster resolution, local Rust image/CORS proxy caching, and a "Continue Watching" row.
+- **Multi-Source Search**: Queries all enabled Apple CMS v10 / LibreTV JSON sources concurrently, automatically grouping and deduplicating results by title and year for instant source/episode comparison.
+- **Cinema Player**: Powered by Windows WebView2 + `hls.js` with `#EXT-X-DISCONTINUITY` HLS ad-segment filtering, seamless cross-source switching preserving playback progress, intro/outro skip markers, playback speed control, Web Audio vocal boost (50%–300%), Picture-in-Picture, and an auto-hiding fullscreen HUD (`Esc` / `F11`).
+- **Live IPTV**: Imports `.m3u` / `.m3u8` playlists and XMLTV EPG program guides with live program progress, category filtering, pinned favorites, quick channel zapping, and `.m3u` export.
+- **History & Offline Magazine Booklets**: Persistent playback resume tracking; concurrent M3U8 incremental disk downloading (pause/resume/source failover), local HTTP Range (`206`) playback, and series grouped into clickable **magazine-style offline booklets** for multi-episode continuous offline playback.
+- **Source Health, Sync & Auto-Updater**: Batch source latency probing with cooldown recovery, LibreTV (`api_site`) / TVBox (`sites`/`lives`) / catalog JSON import, optional self-hosted LibreTV server sync, JSON backup export/import, and **in-app automatic update popup** (checks GitHub Releases / `latest.json`).
 
 ---
 
-## 快捷键
+## Keyboard Shortcuts
 
-| 快捷键 | 功能 |
+| Shortcut | Action |
 | :--- | :--- |
-| `Ctrl + K` | 快速跳转至全网聚合搜索 |
-| `↑` / `↓` | 直播页切换上一台 / 下一台 |
-| `Backspace` | 直播页快速切回上一个观看频道 |
-| `F11` | 窗口全屏切换 |
+| `Ctrl + K` | Jump to global multi-source search |
+| `↑` / `↓` | Switch to previous / next live IPTV channel |
+| `Backspace` | Jump back to the previous live channel |
+| `F11` / `Esc` | Toggle / exit player fullscreen |
 
 ---
 
-## 架构与目录结构
+## Architecture & Project Layout
 
-项目采用 NSH `mixed` 架构：TSX 负责声明式 UI 与业务逻辑，Rust `nshm` 扩展负责本地 HTTP CORS 代理、M3U8 广告过滤与 IPTV 解析。
+Built on the NSH `mixed` architecture: TSX drives declarative UI and state management, while the Rust `libretv-native` module powers the local loopback HTTP/CORS proxy, HLS ad-segment stripping, incremental downloads, and IPTV parsing.
 
 ```text
 .
-├── App.tsx                     # 应用入口（挂载桌面根组件）
-├── App.test.tsx                # Headless UI 与核心服务集成测试（nsh test）
-├── nsh.json                    # NSH 应用配置、窗口尺寸与原生扩展依赖
-├── theme.json                  # 黑白灰浅/深色语义 Design Tokens
-├── rust-toolchain.toml         # 锁定 Rust 1.97.1 工具链以匹配 nsh-core 0.8.1
+├── App.tsx                     # Application entry point
+├── App.test.tsx                # Headless UI & service integration suite (nsh test)
+├── nsh.json                    # NSH manifest, frameless window options, updater & capabilities
+├── theme.json                  # Monochrome Light/Dark semantic Design Tokens
+├── rust-toolchain.toml         # Pinned Rust 1.97.1 toolchain matching nsh-core 0.8.1
 ├── src/
-│   ├── App.tsx                 # 根视图容器、路由切换与全局快捷键
-│   ├── store.ts                # 响应式全局状态与本地持久化存储
-│   ├── types.ts                # 点播、直播、下载、设置与订阅类型定义
-│   ├── motion.ts               # UI 线程动效预设与交错入场编排
-│   ├── ui/                     # 基于 nsh/base 封装的组件库与 WGSL LiquidGlass 材质
-│   ├── components/             # FloatingNav、DetailSheet、PlayerViewport、PosterImage
+│   ├── App.tsx                 # Root view, routing, startup update check & shortcuts
+│   ├── store.ts                # Reactive global state & local persistence
+│   ├── types.ts                # VOD, Live, Download, Update & Subscription types
+│   ├── motion.ts               # Native UI-thread animations & staggered entrances
+│   ├── ui/                     # Reusable primitives & WGSL LiquidGlass shader backdrop
+│   ├── components/             # FloatingNav, DetailSheet, PlayerViewport, UpdateModal, PosterImage
 │   ├── pages/                  # Discover / Search / Player / Live / History / Downloads / Settings
-│   └── services/               # CMS 搜索、推荐榜单、直播 EPG、订阅导入、离线下载、本地代理桥接
-└── ext/libretv-native/         # Rust 原生扩展模块 (libretv-native)
+│   └── services/               # CMS search, recommendations, IPTV EPG, downloader, updater, proxy bridge
+└── ext/libretv-native/         # Rust native module (libretv-native)
     ├── Cargo.toml
     └── src/
-        ├── lib.rs              # #[native_module("libretv-native")] 导出接口
-        ├── proxy.rs            # 本地回环 CORS 代理、Referer 转发、本地 Range 206 服务
-        └── m3u8.rs             # HLS 不连续广告分片剔除、URI 重写与 M3U 列表解析
+        ├── lib.rs              # #[native_module("libretv-native")] exports
+        ├── proxy.rs            # Loopback CORS/image/range-206 proxy & streaming disk downloader
+        └── m3u8.rs             # HLS discontinuity ad-block filter, URI rewriter & M3U parser
 ```
 
 ---
 
-## 下载与安装（Windows）
+## Download & Installation (Windows)
 
-前往 [GitHub Releases](https://github.com/KzqKzq/x-TV/releases) 下载最新的 `x-TV-*-windows-x86_64.zip`，解压后双击运行 `LibreTV.exe` 即可（无需安装 Node.js 或 Rust，仅依赖 Windows 10/11 自带的 WebView2 Runtime）。
+Head to [GitHub Releases](https://github.com/KzqKzq/x-TV/releases), download the latest `x-TV-*-windows-x86_64.zip` (portable) or `*-setup.exe` (installer), and run `LibreTV.exe`. No Node.js or Rust installation is required—only Windows 10/11 with the built-in Edge WebView2 Runtime.
 
-### 发布新版本（GitHub Actions 自动构建）
+### Automated GitHub Releases
 
-仓库已配置 `.github/workflows/release.yml`，推送任意 `v*` 标签（如 `v0.1.0-beta.1`、`v0.2.0`）或在 Actions 页面手动触发即可自动完成检查、测试、打包并发布 Windows 安装压缩包与 SHA256 校验文件。
+`.github/workflows/release.yml` automatically builds, tests, packages `.zip` / `-setup.exe`, computes `SHA256SUMS.txt`, and generates `latest.json` for in-app updates whenever a `v*` tag is pushed or triggered via workflow dispatch.
 
 ---
 
-## 环境要求与快速开始
+## Development Quick Start
 
-### 前置依赖
-- **Windows 10 / 11**（已自带 Edge WebView2 Runtime）
-- **NSH CLI (`>= 0.8.1`)**：
+### Prerequisites
+- **Windows 10 / 11** (with Edge WebView2 Runtime)
+- **NSH CLI (`>= 0.8.1`)**:
   ```powershell
   irm https://nsh.dev/install.ps1 | iex
   ```
-- **Rust 工具链 (`1.97.1`)** 与 MSVC 构建工具（仓库已通过 `rust-toolchain.toml` 自动声明）：
+- **Rust Toolchain (`1.97.1`)** & MSVC build tools (auto-selected via `rust-toolchain.toml`):
   ```powershell
   rustup toolchain install 1.97.1
   ```
 
-### 常用开发命令
+### Common Commands
 
 ```powershell
-# 1. 类型检查与 Rust 原生模块编译校验
+# 1. Type-check TSX and verify Rust native crate
 nsh check
 
-# 2. 运行全部单元测试与 Headless UI 测试（Rust + TSX）
+# 2. Run Rust unit tests & headless NSH UI suite
 nsh test
 
-# 3. 启动 Windows 开发桌面端（支持热重载）
+# 3. Launch the Windows desktop client in dev mode
 nsh run
 
-# 4. 构建发布产物 / 打包 Windows 客户端
+# 4. Build / package release artifacts
 nsh build
 nsh package
 ```
 
 ---
 
-## 致谢
+## Acknowledgments
 
-- [LibreSpark/LibreTV](https://github.com/LibreSpark/LibreTV) — 开源影视站协议与生态灵感
-- [Longbridge NSH](https://nsh.dev/) — 跨平台原生 UI 框架与 WGSL 着色器运行时
+- [LibreSpark/LibreTV](https://github.com/LibreSpark/LibreTV) — Open-source protocol & ecosystem inspiration
+- [Longbridge NSH](https://nsh.dev/) — Cross-platform native UI framework & WGSL shader runtime
