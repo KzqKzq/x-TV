@@ -55,6 +55,14 @@ export async function nativeHttpGet(
   }
 }
 
+/** Streams a remote file directly to disk via Rust (no 8 MiB JS fs.writeFile limit). Returns bytes written, or null if unavailable. */
+export async function nativeDownloadToFile(url: string, destPath: string): Promise<number | null> {
+  if (!LibreTvNative?.downloadToFile) return null;
+  const raw = await LibreTvNative.downloadToFile(url, destPath);
+  const parsed = JSON.parse(raw) as { bytes?: number };
+  return typeof parsed.bytes === "number" ? parsed.bytes : 0;
+}
+
 /** Strips discontinuity ad blocks via Rust native engine, returning cleaned M3U8 text + count. */
 export function stripAdsNative(
   playlist: string,

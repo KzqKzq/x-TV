@@ -269,6 +269,75 @@ pub fn http_get_text(url: &str, headers: &HashMap<String, String>) -> Result<Str
     resp.into_string().map_err(|e| format!("读取响应失败: {e}"))
 }
 
+/// Streams a remote URL directly to a local file in 64 KB chunks (no 8 MiB JS `fs.writeFile` limit).
+pub fn download_url_to_file(url: &str, dest_path: &str) -> Result<u64, String> {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("不支持的下载地址协议".to_string());
+    }
+    let _ = ensure_proxy_started()?;
+    let state = SERVER_STATE.get().ok_or("代理服务未就绪")?;
+    let agent = state.get_stream_agent()?;
+    let default_ua = state
+        .config
+        .lock()
+        .ok()
+        .and_then(|c| c.default_user_agent.clone())
+        .unwrap_or_else(|| "Mozilla/5.0".to_string());
+
+    let mut last_err = String::new();
+    let mut resp_opt = None;
+    for attempt in 0..3u64 {
+        let req = agent.get(url).set("User-Agent", &default_ua);
+        match req.call() {
+            Ok(r) => {
+                resp_opt = Some(r);
+                break;
+            }
+            Err(ureq::Error::Status(code, _)) => {
+                last_err = format!("HTTP {code}");
+                if (code == 429 || code >= 500) && attempt < 2 {
+                    thread::sleep(Duration::from_millis(250 * (attempt + 1)));
+                    continue;
+                }
+                break;
+            }
+            Err(e) => {
+                last_err = e.to_string();
+                if attempt < 2 {
+                    thread::sleep(Duration::from_millis(250 * (attempt + 1)));
+                }
+            }
+        }
+    }
+    let resp = resp_opt.ok_or_else(|| format!("下载失败: {last_err}"))?;
+
+    let path = PathBuf::from(dest_path);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("创建下载目录失败: {e}"))?;
+    }
+    let mut file = File::create(&path).map_err(|e| format!("创建本地文件失败: {e}"))?;
+    let mut reader = resp.into_reader();
+    let mut buf = [0u8; 64 * 1024];
+    let mut total = 0u64;
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                if let Err(e) = file.write_all(&buf[..n]) {
+                    let _ = std::fs::remove_file(&path);
+                    return Err(format!("写入本地文件失败: {e}"));
+                }
+                total += n as u64;
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&path);
+                return Err(format!("读取下载流失败: {e}"));
+            }
+        }
+    }
+    Ok(total)
+}
+
 fn is_likely_image_url(raw_url: &str) -> bool {
     let without_query = raw_url.split('?').next().unwrap_or(raw_url);
     let lower = without_query.to_ascii_lowercase();

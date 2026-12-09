@@ -603,8 +603,8 @@ export function resumeDownload(taskId: string): void {
 export async function deleteDownload(taskId: string): Promise<void> {
   pauseDownloadTask(taskId);
   const found = downloads().find((d) => d.id === taskId);
-  if (found?.localPath) {
-    await removeDownloadedFile(found.localPath);
+  if (found) {
+    await removeDownloadedFile(found.localPath, found);
   }
   layoutEase();
   downloads.set(downloads().filter((d) => d.id !== taskId));

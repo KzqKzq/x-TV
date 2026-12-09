@@ -1,9 +1,16 @@
-import { mkdir, unlink, writeFile } from "fs/promises";
+import { exists, mkdir, readdir, rmdir, stat, unlink, writeFile } from "fs/promises";
 import path from "path";
 import type { DownloadTask } from "../types";
-import { buildPlayableStreamUrl, nativeHttpGet, stripAdsNative } from "./nativeBridge";
+import {
+  buildPlayableStreamUrl,
+  nativeDownloadToFile,
+  nativeHttpGet,
+  stripAdsNative,
+} from "./nativeBridge";
 
 const activeAbort = new Map<string, AbortController>();
+/** NSH `fs.writeFile` enforces an 8 MiB per-call ceiling; keep JS writes safely below it. */
+const SAFE_JS_WRITE_LIMIT = 7 * 1024 * 1024;
 
 export function getDownloadsRootDir(): string {
   const base =
@@ -23,7 +30,8 @@ function resolveUrl(base: string, rel: string): string {
 
 function formatDownloadError(err: unknown, triedCount: number): string {
   const raw = err instanceof Error ? err.message : String(err ?? "网络错误");
-  const suffix = triedCount > 1 ? `（已自动尝试 ${triedCount} 条线路均不可用）` : "（请切换其他片源线路重试）";
+  const suffix =
+    triedCount > 1 ? `（已自动尝试 ${triedCount} 条线路均不可用）` : "（请切换其他片源线路重试）";
   if (raw.includes("502") || raw.includes("503") || raw.includes("504")) {
     return `片源 CDN 节点返回 502/源站异常${suffix}`;
   }
@@ -62,6 +70,23 @@ async function fetchBinaryWithRetry(url: string, signal: AbortSignal): Promise<U
   throw lastErr instanceof Error ? lastErr : new Error("分片下载失败");
 }
 
+async function clearDirectory(dirPath: string): Promise<void> {
+  try {
+    if (!(await exists(dirPath))) return;
+    const entries = await readdir(dirPath);
+    for (const name of entries) {
+      try {
+        await unlink(path.join(dirPath, name));
+      } catch {
+        // Ignore individual cleanup errors
+      }
+    }
+    await rmdir(dirPath);
+  } catch {
+    // Directory may not exist or already removed
+  }
+}
+
 interface ParsedSegment {
   url: string;
   duration: number;
@@ -85,27 +110,22 @@ function parseMediaSegments(playlist: string, baseUrl: string): ParsedSegment[] 
   return segments;
 }
 
-function buildLocalVodManifest(
-  tsFileName: string,
-  segments: ParsedSegment[],
-  chunks: Array<Uint8Array | null>,
-): string {
+function segmentFileName(index: number): string {
+  return `seg-${String(index).padStart(5, "0")}.ts`;
+}
+
+function buildSegmentedLocalManifest(segments: ParsedSegment[]): string {
   let maxDur = 1;
-  let offset = 0;
   const bodyLines: string[] = [];
   for (let i = 0; i < segments.length; i++) {
-    const part = chunks[i];
-    if (!part || part.byteLength === 0) continue;
     const dur = Math.max(0.1, segments[i].duration);
     if (dur > maxDur) maxDur = dur;
     bodyLines.push(`#EXTINF:${dur.toFixed(3)},`);
-    bodyLines.push(`#EXT-X-BYTERANGE:${part.byteLength}@${offset}`);
-    bodyLines.push(tsFileName);
-    offset += part.byteLength;
+    bodyLines.push(segmentFileName(i));
   }
   return [
     "#EXTM3U",
-    "#EXT-X-VERSION:4",
+    "#EXT-X-VERSION:3",
     `#EXT-X-TARGETDURATION:${Math.ceil(maxDur)}`,
     "#EXT-X-MEDIA-SEQUENCE:0",
     "#EXT-X-PLAYLIST-TYPE:VOD",
@@ -142,7 +162,12 @@ async function resolveMediaPlaylist(url: string, depth = 0): Promise<{ finalUrl:
   return { finalUrl: url, body };
 }
 
-/** Downloads an HLS or direct MP4 episode into local storage with automatic source failover and throttled UI progress. */
+/**
+ * Downloads an HLS or direct MP4 episode into local storage:
+ * - HLS segments are written incrementally per-segment (`seg-00000.ts`, ...) into a task folder so RAM stays low,
+ *   NSH's 8 MiB `fs.writeFile` ceiling is never exceeded, and paused tasks resume cleanly without redownloading.
+ * - Direct MP4 files (and any >7 MiB single segment) stream directly to disk via Rust native `downloadToFile`.
+ */
 export async function runDownloadTask(
   task: DownloadTask,
   options: {
@@ -155,8 +180,8 @@ export async function runDownloadTask(
 
   const root = getDownloadsRootDir();
   const safeName = `${task.title}-${task.episodeTitle}`.replace(/[\\/:*?"<>|\s]+/g, "_");
+  const taskDir = path.join(root, `${safeName}-${task.id}`);
 
-  // Build ordered candidate list: primary source first, followed by deduplicated backup sources for the same episode.
   const candidates: Array<{ sourceId: string; sourceName: string; streamUrl: string }> = [
     { sourceId: task.sourceId, sourceName: task.sourceName, streamUrl: task.streamUrl },
   ];
@@ -178,7 +203,10 @@ export async function runDownloadTask(
       if (controller.signal.aborted) return;
       tried++;
 
-      if (candidate.streamUrl !== task.streamUrl) {
+      const switchedSource = candidate.streamUrl !== task.streamUrl;
+      if (switchedSource) {
+        // Switching to a different source: wipe partial segments from the failed source first.
+        await clearDirectory(taskDir);
         options.onUpdate({
           sourceId: candidate.sourceId,
           sourceName: candidate.sourceName,
@@ -193,16 +221,22 @@ export async function runDownloadTask(
 
       try {
         if (!candidate.streamUrl.toLowerCase().includes(".m3u8")) {
-          const bytes = await fetchBinaryWithRetry(candidate.streamUrl, controller.signal);
-          if (controller.signal.aborted) return;
           const outPath = path.join(root, `${safeName}-${task.id}.mp4`);
-          await writeFile(outPath, bytes);
+          const nativeBytes = await nativeDownloadToFile(candidate.streamUrl, outPath);
+          let byteLength = nativeBytes;
+          if (byteLength === null) {
+            const bytes = await fetchBinaryWithRetry(candidate.streamUrl, controller.signal);
+            if (controller.signal.aborted) return;
+            await writeFile(outPath, bytes);
+            byteLength = bytes.byteLength;
+          }
+          if (controller.signal.aborted) return;
           options.onUpdate({
             status: "completed",
             progress: 100,
             completedSegments: 1,
             totalSegments: 1,
-            bytesDownloaded: bytes.byteLength,
+            bytesDownloaded: byteLength,
             localPath: outPath,
             speedBytesPerSec: 0,
           });
@@ -218,9 +252,11 @@ export async function runDownloadTask(
           throw new Error("未在 M3U8 中解析到视频分片");
         }
 
-        const chunks: Array<Uint8Array | null> = new Array(segments.length).fill(null);
+        await mkdir(taskDir, { recursive: true });
+
         let completed = 0;
         let totalBytes = 0;
+        let sessionBytes = 0;
         let cursor = 0;
         let lastEmitAt = 0;
         const t0 = Date.now();
@@ -228,48 +264,66 @@ export async function runDownloadTask(
 
         options.onUpdate({ totalSegments: segments.length, completedSegments: 0, progress: 0 });
 
+        const emitProgress = (force = false) => {
+          const now = Date.now();
+          if (!force && now - lastEmitAt < 250) return;
+          lastEmitAt = now;
+          const elapsedSec = Math.max(0.2, (now - t0) / 1000);
+          options.onUpdate({
+            completedSegments: completed,
+            totalSegments: segments.length,
+            bytesDownloaded: totalBytes,
+            speedBytesPerSec: Math.round(sessionBytes / elapsedSec),
+            progress: Math.round((completed / segments.length) * 100),
+          });
+        };
+
         const worker = async () => {
           while (!controller.signal.aborted) {
             const idx = cursor++;
             if (idx >= segments.length) break;
+            const segPath = path.join(taskDir, segmentFileName(idx));
+
+            // Reuse already-downloaded segment cleanly on pause/resume.
+            if (await exists(segPath)) {
+              try {
+                const st = await stat(segPath);
+                if (st.size > 0) {
+                  completed++;
+                  totalBytes += st.size;
+                  emitProgress(completed === segments.length);
+                  continue;
+                }
+              } catch {
+                // Re-download if stat fails
+              }
+            }
+
             const data = await fetchBinaryWithRetry(segments[idx].url, controller.signal);
-            chunks[idx] = data;
+            if (controller.signal.aborted) return;
+
+            if (data.byteLength <= SAFE_JS_WRITE_LIMIT) {
+              await writeFile(segPath, data);
+            } else {
+              const streamed = await nativeDownloadToFile(segments[idx].url, segPath);
+              if (streamed === null) {
+                throw new Error("单个视频分片超过 8 MB 写入限制");
+              }
+            }
+
             completed++;
             totalBytes += data.byteLength;
-            const now = Date.now();
-            // Throttle progress updates to ~4Hz to keep UI fluid without repaint storms.
-            if (completed === segments.length || now - lastEmitAt >= 250) {
-              lastEmitAt = now;
-              const elapsedSec = Math.max(0.2, (now - t0) / 1000);
-              options.onUpdate({
-                completedSegments: completed,
-                totalSegments: segments.length,
-                bytesDownloaded: totalBytes,
-                speedBytesPerSec: Math.round(totalBytes / elapsedSec),
-                progress: Math.round((completed / segments.length) * 100),
-              });
-            }
+            sessionBytes += data.byteLength;
+            emitProgress(completed === segments.length);
           }
         };
 
         await Promise.all(Array.from({ length: concurrency }, () => worker()));
         if (controller.signal.aborted) return;
 
-        const merged = new Uint8Array(totalBytes);
-        let offset = 0;
-        for (const part of chunks) {
-          if (!part) continue;
-          merged.set(part, offset);
-          offset += part.byteLength;
-        }
-
-        const baseFile = `${safeName}-${task.id}`;
-        const tsFileName = `${baseFile}.ts`;
-        const tsPath = path.join(root, tsFileName);
-        const m3u8Path = path.join(root, `${baseFile}.m3u8`);
-        await writeFile(tsPath, merged);
-        const manifest = buildLocalVodManifest(tsFileName, segments, chunks);
-        await writeFile(m3u8Path, manifest);
+        const indexM3u8Path = path.join(taskDir, "index.m3u8");
+        const manifest = buildSegmentedLocalManifest(segments);
+        await writeFile(indexM3u8Path, manifest);
 
         options.onUpdate({
           status: "completed",
@@ -277,14 +331,13 @@ export async function runDownloadTask(
           completedSegments: segments.length,
           totalSegments: segments.length,
           bytesDownloaded: totalBytes,
-          localPath: m3u8Path,
+          localPath: indexM3u8Path,
           speedBytesPerSec: 0,
         });
         return;
       } catch (err) {
         if (controller.signal.aborted) throw err;
         lastErr = err;
-        // Try next backup source if available
       }
     }
 
@@ -308,17 +361,40 @@ export function pauseDownloadTask(taskId: string): void {
   activeAbort.get(taskId)?.abort();
 }
 
-export async function removeDownloadedFile(localPath?: string): Promise<void> {
-  if (!localPath) return;
-  const targets = [localPath];
-  if (localPath.toLowerCase().endsWith(".m3u8")) {
-    targets.push(`${localPath.slice(0, -5)}.ts`);
-  }
-  for (const file of targets) {
-    try {
-      await unlink(file);
-    } catch {
-      // File may already be deleted by user
+export function getTaskDirectory(task: Pick<DownloadTask, "id" | "title" | "episodeTitle">): string {
+  const safeName = `${task.title}-${task.episodeTitle}`.replace(/[\\/:*?"<>|\s]+/g, "_");
+  return path.join(getDownloadsRootDir(), `${safeName}-${task.id}`);
+}
+
+export async function removeDownloadedFile(
+  localPath?: string,
+  task?: Pick<DownloadTask, "id" | "title" | "episodeTitle">,
+): Promise<void> {
+  if (localPath) {
+    const baseName = path.basename(localPath).toLowerCase();
+    // Clean up segmented download folder (`.../downloads/<taskDir>/index.m3u8`)
+    if (baseName === "index.m3u8") {
+      const parentDir = path.dirname(localPath);
+      if (path.resolve(parentDir) !== path.resolve(getDownloadsRootDir())) {
+        await clearDirectory(parentDir);
+        return;
+      }
     }
+    // Backward-compatible cleanup for flat `.mp4` / `.m3u8` + `.ts` files
+    const targets = [localPath];
+    if (baseName.endsWith(".m3u8")) {
+      targets.push(`${localPath.slice(0, -5)}.ts`);
+    }
+    for (const file of targets) {
+      try {
+        await unlink(file);
+      } catch {
+        // File may already be deleted by user
+      }
+    }
+  }
+  // Also remove any partially downloaded segment folder if task was paused/failed before completion
+  if (task) {
+    await clearDirectory(getTaskDirectory(task));
   }
 }

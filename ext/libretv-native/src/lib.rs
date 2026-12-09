@@ -41,6 +41,16 @@ impl LibreTvNative {
         .map_err(|e| format!("任务执行失败: {e}"))?
     }
 
+    /// Streams a remote URL directly to disk off the UI thread (avoids the 8 MiB JS fs.writeFile limit).
+    pub async fn download_to_file(url: String, dest_path: String) -> Result<String, String> {
+        blocking(move || {
+            let bytes = proxy::download_url_to_file(&url, &dest_path)?;
+            Ok(format!("{{\"bytes\":{bytes}}}"))
+        })
+        .await
+        .map_err(|e| format!("下载任务失败: {e}"))?
+    }
+
     /// Strips `#EXT-X-DISCONTINUITY` ad slices from an M3U8 playlist and returns JSON `AdFilterResult`.
     pub fn strip_m3u8_ads(playlist: String, base_url: String) -> Result<String, String> {
         let result = m3u8::filter_ad_segments(&playlist, &base_url);
