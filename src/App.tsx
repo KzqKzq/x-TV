@@ -1,5 +1,6 @@
 import { View, cleanup, colorScheme, computed, effect, keymap } from "nsh";
 import { currentWindow, type WindowMode } from "nsh/desktop";
+import { checkForAppUpdates } from "./services/updater";
 import {
   activeRoute,
   applyThemePreference,
@@ -20,6 +21,7 @@ import { HistoryPage } from "./pages/HistoryPage";
 import { DownloadsPage } from "./pages/DownloadsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { Toaster } from "./ui";
+import { UpdateModal } from "./components/UpdateModal";
 
 /** Root desktop view rendered inside Window; reusable directly in headless `nsh test` suites. */
 export function LibreTvRoot() {
@@ -60,7 +62,14 @@ export function LibreTvRoot() {
     if (activeRoute() === "live") jumpPreviousLiveChannel();
   });
 
+  const updateTimer = setTimeout(() => {
+    if (settings().autoCheckUpdates !== false) {
+      void checkForAppUpdates({ quiet: true });
+    }
+  }, 1500);
+
   cleanup(() => {
+    clearTimeout(updateTimer);
     unbindSearch();
     unbindPrevCh();
     unbindNextCh();
@@ -111,8 +120,9 @@ export function LibreTvRoot() {
         <FloatingNav />
       </View>
 
-      {/* Floating Detail Sheet & Global Toasts */}
+      {/* Floating Detail Sheet, Update Popup & Global Toasts */}
       <DetailSheet />
+      <UpdateModal />
       <Toaster />
     </View>
   );

@@ -79,6 +79,7 @@ jobs:
 
           $zipAsset = "x-TV-$tag-windows-x86_64.zip"
           Copy-Item $zip.FullName "dist/$zipAsset" -Force
+          $zipFile = Get-Item "dist/$zipAsset"
 
           $installer = Get-ChildItem ".nsh/out" -Filter "*.exe" | Select-Object -First 1
           $checksumLines = @()
@@ -93,6 +94,21 @@ jobs:
           }
 
           $checksumLines | Out-File -FilePath "dist/SHA256SUMS.txt" -Encoding ascii
+
+          # Generate NSH native updater manifest (`latest.json`) for in-app self-updates
+          $manifestObj = [ordered]@{
+            id      = "org.librespark.libretv.desktop"
+            version = $appVersion
+            notes   = "x-TV $tag Windows x86_64 Release"
+            platforms = @{
+              "windows-x86_64" = [ordered]@{
+                url    = "https://github.com/${{ github.repository }}/releases/download/$tag/$zipAsset"
+                sha256 = $zipHash
+                size   = [int64]$zipFile.Length
+              }
+            }
+          }
+          $manifestObj | ConvertTo-Json -Depth 6 | Out-File -FilePath "dist/latest.json" -Encoding utf8
 
           "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "ZIP_ASSET=$zipAsset" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
@@ -117,3 +133,4 @@ jobs:
             dist/*.zip
             dist/*.exe
             dist/SHA256SUMS.txt
+            dist/latest.json

@@ -4,14 +4,22 @@ import { parseM3uPlaylist, parseXmltvEpg, exportChannelsToM3u } from "./src/serv
 import { parseSubscriptionPayload } from "./src/services/subscription";
 import { resetStoreForTest } from "./src/store";
 import { groupDownloadCollections } from "./src/pages/DownloadsPage";
+import {
+  compareSemver,
+  parseGithubReleaseUpdate,
+  resetUpdaterForTest,
+} from "./src/services/updater";
 import { CURATED_DISCOVER_CATALOG, mixDiscoverCards, filterCuratedCatalog } from "./src/services/recommend";
 
 test("Discover refresh bypasses cache and the ten minute timer stops off-page", async () => {
+  resetStoreForTest();
+  resetUpdaterForTest();
   let requests = 0;
   const app = await open("./App.tsx", {
     width: 1240, height: 800, platform: "windows", clock: {},
     modules: { "libretv-native": {
-      "LibreTvNative.httpGet": () => {
+      "LibreTvNative.httpGet": (url: string) => {
+        if (!url.includes("douban.com")) return "[]";
         requests++;
         return JSON.stringify({ subjects: [{ id: String(requests), title: `推荐第${requests}批`, rate: "9.0" }] });
       },
@@ -423,4 +431,82 @@ test("legacy cached collections reject mismatched vodId posters and repair via s
         !raw.includes("wrong-oath.jpg"),
     );
   });
+});
+
+test("in-app updater compares semver, auto-pops modal on startup, supports skip and manual Settings check", async () => {
+  expect(compareSemver("0.2.0", "0.1.0")).toBeGreaterThan(0);
+  expect(compareSemver("0.1.0", "0.1.0-beta.1")).toBeGreaterThan(0);
+  expect(compareSemver("0.1.0-beta.2", "0.1.0-beta.1")).toBeGreaterThan(0);
+  expect(compareSemver("0.1.0", "0.2.0")).toBeLessThan(0);
+
+  const parsed = parseGithubReleaseUpdate(
+    JSON.stringify([
+      { tag_name: "v0.3.0-draft", draft: true },
+      {
+        tag_name: "v0.2.0",
+        body: "新增离线杂志合集与全屏控制优化",
+        html_url: "https://github.com/KzqKzq/x-TV/releases/tag/v0.2.0",
+        assets: [
+          {
+            name: "x-TV-v0.2.0-windows-x86_64.zip",
+            size: 18_500_000,
+            browser_download_url: "https://example.test/x-TV-v0.2.0.zip",
+          },
+        ],
+      },
+    ]),
+    "0.1.0",
+  );
+  expect(parsed?.version).toBe("0.2.0");
+  expect(parsed?.assetName).toBe("x-TV-v0.2.0-windows-x86_64.zip");
+
+  resetStoreForTest();
+  resetUpdaterForTest();
+  const app = await open("./App.tsx", {
+    width: 1240,
+    height: 800,
+    platform: "windows",
+    clock: {},
+    modules: {
+      "libretv-native": {
+        "LibreTvNative.httpGet": (url: string) => {
+          if (url.includes("api.github.com/repos/")) {
+            return JSON.stringify([
+              {
+                tag_name: "v0.2.0",
+                body: "1. 杂志册离线合集\n2. 软件内自动更新弹窗",
+                html_url: "https://github.com/KzqKzq/x-TV/releases/tag/v0.2.0",
+                assets: [
+                  {
+                    name: "x-TV-v0.2.0-windows-x86_64.zip",
+                    size: 18_500_000,
+                    browser_download_url: "https://example.test/x-TV-v0.2.0.zip",
+                  },
+                ],
+              },
+            ]);
+          }
+          return JSON.stringify({ subjects: [] });
+        },
+      },
+    },
+  });
+
+  // Startup background timer triggers auto-popup after 1.5s
+  await app.clock!.runFor(1600);
+  await app.waitFor("id:update-modal");
+  expect(app.texts()).toContain("发现新版本");
+  expect(app.texts()).toContain("最新版本 v0.2.0");
+
+  // Skipping this version dismisses the popup and persists skippedUpdateVersion
+  await app.press("id:update-skip-btn");
+  await app.waitUntil(() => !app.shows("id:update-modal"));
+  await app.clock!.runFor(500);
+  expect(app.storage()["libretv.desktop.state.v1"]).toContain("0.2.0");
+
+  // Manual check in Settings re-opens the update popup even if version was skipped
+  await app.press("id:nav-tab-settings");
+  await app.waitFor("id:settings-check-update-btn");
+  await app.press("id:settings-check-update-btn");
+  await app.waitFor("id:update-modal");
 });

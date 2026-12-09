@@ -176,6 +176,8 @@ export interface ClientSettings {
   defaultVolume: number;
   volumeBoostPercent: number;
   autoSkipIntroOutro: boolean;
+  autoCheckUpdates?: boolean;
+  skippedUpdateVersion?: string;
 }
 
 export interface PlayerSession {

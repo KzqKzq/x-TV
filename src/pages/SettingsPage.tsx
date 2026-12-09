@@ -18,6 +18,12 @@ import {
   updateSettings,
 } from "../store";
 import { testLibreTvServer } from "../services/serverSync";
+import {
+  checkForAppUpdates,
+  getAppVersion,
+  openUpdateReleasePage,
+  updateChecking,
+} from "../services/updater";
 import { createPageMotion } from "../motion";
 import {
   Badge,
@@ -129,6 +135,40 @@ export function SettingsPage() {
               label="优先选择测速响应最快的线路"
               onChange={(checked) => updateSettings({ autoSwitchFastestSource: checked })}
             />
+
+            <Switch
+              checked={settings().autoCheckUpdates !== false}
+              label="启动时自动检查版本更新"
+              onChange={(checked) => updateSettings({ autoCheckUpdates: checked })}
+            />
+
+            <View class="flex-row items-center justify-between gap-2 pt-1">
+              <Text class="font-mono text-xs text-muted-foreground">
+                {`当前版本 v${getAppVersion().version} · NSH ${getAppVersion().nshVersion}`}
+              </Text>
+              <View class="flex-row items-center gap-1.5">
+                <Button
+                  size="xs"
+                  pill
+                  variant="ghost"
+                  icon="externalLink"
+                  onPress={() => void openUpdateReleasePage()}
+                >
+                  发布页
+                </Button>
+                <Button
+                  size="xs"
+                  pill
+                  variant="outline"
+                  icon="refresh"
+                  loading={updateChecking()}
+                  testID="settings-check-update-btn"
+                  onPress={() => void checkForAppUpdates({ quiet: false })}
+                >
+                  检查更新
+                </Button>
+              </View>
+            </View>
 
             <View class="gap-1.5 pt-1">
               <Text class="text-xs text-muted-foreground">出网 HTTP / SOCKS5 代理（可选）</Text>

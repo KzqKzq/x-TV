@@ -19,6 +19,9 @@
   "application": {
     "quitMode": "platform"
   },
+  "updater": {
+    "github": "KzqKzq/x-TV"
+  },
   "capabilities": {
     "fs": {
       "read": ["${dataDir}"],

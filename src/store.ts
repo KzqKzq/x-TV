@@ -63,6 +63,7 @@ function defaultSettings(): ClientSettings {
     defaultVolume: 0.9,
     volumeBoostPercent: 100,
     autoSkipIntroOutro: true,
+    autoCheckUpdates: true,
   };
 }
 
