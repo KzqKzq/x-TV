@@ -108,6 +108,7 @@ export interface DownloadTask {
   id: string;
   title: string;
   poster?: string;
+  posterVerified?: boolean;
   year?: string;
   episodeTitle: string;
   sourceId: string;
@@ -115,7 +116,7 @@ export interface DownloadTask {
   vodId: string;
   episodeIndex: number;
   streamUrl: string;
-  fallbackSources?: Array<{ sourceId: string; sourceName: string; streamUrl: string }>;
+  fallbackSources?: Array<{ sourceId: string; sourceName: string; vodId?: string; streamUrl: string }>;
   status: DownloadStatus;
   progress: number;
   completedSegments: number;

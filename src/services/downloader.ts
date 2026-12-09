@@ -182,8 +182,9 @@ export async function runDownloadTask(
   const safeName = `${task.title}-${task.episodeTitle}`.replace(/[\\/:*?"<>|\s]+/g, "_");
   const taskDir = path.join(root, `${safeName}-${task.id}`);
 
-  const candidates: Array<{ sourceId: string; sourceName: string; streamUrl: string }> = [
-    { sourceId: task.sourceId, sourceName: task.sourceName, streamUrl: task.streamUrl },
+  // Build ordered candidate list: primary source first, followed by deduplicated backup sources for the same episode.
+  const candidates: Array<{ sourceId: string; sourceName: string; vodId?: string; streamUrl: string }> = [
+    { sourceId: task.sourceId, sourceName: task.sourceName, vodId: task.vodId, streamUrl: task.streamUrl },
   ];
   for (const fb of task.fallbackSources ?? []) {
     if (fb.streamUrl && !candidates.some((c) => c.streamUrl === fb.streamUrl)) {
@@ -210,6 +211,7 @@ export async function runDownloadTask(
         options.onUpdate({
           sourceId: candidate.sourceId,
           sourceName: candidate.sourceName,
+          vodId: candidate.vodId ?? task.vodId,
           streamUrl: candidate.streamUrl,
           progress: 0,
           completedSegments: 0,

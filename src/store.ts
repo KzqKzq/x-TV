@@ -561,10 +561,10 @@ export function enqueueDownload(
         alt.episodes[episodeIndex] ??
         alt.episodes[0];
       return altEp?.url
-        ? { sourceId: alt.sourceId, sourceName: alt.sourceName, streamUrl: altEp.url }
+        ? { sourceId: alt.sourceId, sourceName: alt.sourceName, vodId: alt.id, streamUrl: altEp.url }
         : null;
     })
-    .filter((x): x is { sourceId: string; sourceName: string; streamUrl: string } => Boolean(x));
+    .filter((x): x is { sourceId: string; sourceName: string; vodId: string; streamUrl: string } => Boolean(x));
 
   const fallbackPoster =
     item.poster || alternatives.find((alt) => Boolean(alt.poster))?.poster;
@@ -572,6 +572,7 @@ export function enqueueDownload(
     id: `dl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     title: item.title,
     poster: fallbackPoster,
+    posterVerified: Boolean(fallbackPoster),
     year: item.year,
     episodeTitle: ep.title,
     sourceId: item.sourceId,
@@ -640,9 +641,22 @@ export async function deleteDownloadCollection(titleKey: string): Promise<void> 
 
 const posterBackfillAttempted = new Set<string>();
 
-/** Fetches & persists cover posters for legacy/cached tasks that don't yet have `task.poster`. */
+function normalizeShowKey(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s·:：\-_.()（）[\]【】]+/g, "");
+}
+
+function showTitlesMatch(candidate: string, expected: string): boolean {
+  const a = normalizeShowKey(candidate);
+  const b = normalizeShowKey(expected);
+  return Boolean(a && b && a === b);
+}
+
+/** Fetches & verifies cover posters for legacy/cached tasks (and corrects mismatched unverified posters). */
 export async function backfillDownloadPosters(): Promise<void> {
-  const missing = downloads().filter((d) => !d.poster);
+  const missing = downloads().filter((d) => !d.poster || !d.posterVerified);
   if (missing.length === 0) return;
 
   const byTitle = new Map<string, DownloadTask>();
@@ -657,45 +671,49 @@ export async function backfillDownloadPosters(): Promise<void> {
     posterBackfillAttempted.add(key);
     let resolvedPoster: string | undefined;
 
-    // 1. Check in-memory history / discover / search results first (zero network)
-    const normKey = key.toLowerCase().replace(/\s+/g, "");
+    // 1. Check in-memory history / discover / search results first using strict normalized title match
     resolvedPoster =
-      history().find((h) => h.poster && h.title.trim().toLowerCase().replace(/\s+/g, "") === normKey)?.poster ??
-      discoverItems().find((d) => d.poster && d.title.trim().toLowerCase().replace(/\s+/g, "") === normKey)?.poster ??
-      searchGroups().find((g) => g.poster && g.title.trim().toLowerCase().replace(/\s+/g, "") === normKey)?.poster;
+      history().find((h) => h.poster && showTitlesMatch(h.title, key))?.poster ??
+      discoverItems().find((d) => d.poster && showTitlesMatch(d.title, key))?.poster ??
+      searchGroups().find((g) => g.poster && showTitlesMatch(g.title, key))?.poster;
 
-    // 2. Fetch vod detail from the task's original CMS source
+    // 2. Fetch vod detail ONLY if the returned item's title matches (guards against stale vodId after failover)
     if (!resolvedPoster) {
       const src = sources().find((s) => s.id === sample.sourceId);
       if (src) {
         try {
           const detail = await fetchVodDetail(src, sample.vodId);
-          if (detail?.poster) resolvedPoster = detail.poster;
+          if (detail?.poster && showTitlesMatch(detail.title, key)) {
+            resolvedPoster = detail.poster;
+          }
         } catch {
           // Fallback to title search below
         }
       }
     }
 
-    // 3. Fallback: search enabled CMS sources by show title (handling spacing variants)
+    // 3. Fallback: search enabled CMS sources using space-stripped & base-title query variants with strict title match
     if (!resolvedPoster) {
-      const query = key.split(" · ")[0].trim();
+      const baseTitle = key.split(" · ")[0].trim();
+      const queryVariants = Array.from(
+        new Set([baseTitle.replace(/\s+/g, ""), baseTitle, baseTitle.split(/\s+/)[0]].filter(Boolean)),
+      );
       const candidateSources = sources()
         .filter((s) => s.enabled)
         .sort((a, b) => (a.id === sample.sourceId ? -1 : b.id === sample.sourceId ? 1 : 0))
         .slice(0, 3);
-      for (const src of candidateSources) {
-        try {
-          const res = await searchSingleSource(src, query);
-          const match =
-            res.items.find((i) => i.poster && i.title.trim().toLowerCase().replace(/\s+/g, "") === normKey) ??
-            res.items.find((i) => Boolean(i.poster));
-          if (match?.poster) {
-            resolvedPoster = match.poster;
-            break;
+      outer: for (const query of queryVariants) {
+        for (const src of candidateSources) {
+          try {
+            const res = await searchSingleSource(src, query);
+            const match = res.items.find((i) => i.poster && showTitlesMatch(i.title, key));
+            if (match?.poster) {
+              resolvedPoster = match.poster;
+              break outer;
+            }
+          } catch {
+            // Try next source
           }
-        } catch {
-          // Try next source
         }
       }
     }
@@ -703,7 +721,9 @@ export async function backfillDownloadPosters(): Promise<void> {
     if (resolvedPoster) {
       downloads.set(
         downloads().map((d) =>
-          d.title.trim() === key && !d.poster ? { ...d, poster: resolvedPoster } : d,
+          d.title.trim() === key
+            ? { ...d, poster: resolvedPoster, posterVerified: true }
+            : d,
         ),
       );
       schedulePersist();

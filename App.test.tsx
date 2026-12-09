@@ -344,9 +344,8 @@ test("DownloadsPage groups same-series episodes into a magazine booklet and open
   await app.waitFor("id:cinema-player-viewport");
 });
 
-test("legacy cached collections without stored poster automatically backfill cover art via CMS", async () => {
+test("legacy cached collections reject mismatched vodId posters and repair via strict title search", async () => {
   resetStoreForTest();
-  let lookedUp = false;
   const app = await open("./App.tsx", {
     width: 1240,
     height: 800,
@@ -354,19 +353,36 @@ test("legacy cached collections without stored poster automatically backfill cov
     modules: {
       "libretv-native": {
         "LibreTvNative.httpGet": (url: string) => {
-          if (url.includes("ids=1") || url.includes("wd=")) {
-            lookedUp = true;
+          // Simulate mismatched vodId returning wrong movie ("The Oath")
+          if (url.includes("ids=1")) {
             return JSON.stringify({
               list: [
                 {
                   vod_id: 1,
-                  vod_name: "庆余年 第一季",
-                  vod_pic: "https://example.test/qyn-cover.jpg",
+                  vod_name: "The Oath",
+                  vod_pic: "https://example.test/wrong-oath.jpg",
                 },
               ],
             });
           }
-          return JSON.stringify({ subjects: [] });
+          // Space-stripped CMS query finds the true show ("庆余年第一季")
+          if (url.includes(`wd=${encodeURIComponent("庆余年第一季")}`)) {
+            return JSON.stringify({
+              list: [
+                {
+                  vod_id: 9999,
+                  vod_name: "庆余年第一季特别篇",
+                  vod_pic: "https://example.test/special.jpg",
+                },
+                {
+                  vod_id: 4203,
+                  vod_name: "庆余年第一季",
+                  vod_pic: "https://example.test/true-qyn.jpg",
+                },
+              ],
+            });
+          }
+          return JSON.stringify({ subjects: [], list: [] });
         },
       },
     },
@@ -376,6 +392,7 @@ test("legacy cached collections without stored poster automatically backfill cov
           {
             id: "legacy-1",
             title: "庆余年 第一季",
+            poster: "https://example.test/wrong-oath.jpg",
             episodeTitle: "第01集",
             sourceId: "ffzy",
             sourceName: "非凡影视",
@@ -400,7 +417,10 @@ test("legacy cached collections without stored poster automatically backfill cov
   await app.waitFor("id:download-booklet-庆余年 第一季");
   await app.waitUntil(() => {
     const raw = app.storage()["libretv.desktop.state.v1"];
-    return Boolean(raw && raw.includes("https://example.test/qyn-cover.jpg"));
+    return Boolean(
+      raw &&
+        raw.includes("https://example.test/true-qyn.jpg") &&
+        !raw.includes("wrong-oath.jpg"),
+    );
   });
-  expect(lookedUp).toBe(true);
 });
