@@ -28,6 +28,13 @@ export function LibreTvRoot() {
   const win = currentWindow();
   const fullscreen = computed(() => win.state()?.mode === "fullScreen");
   let previousMode: WindowMode = "normal";
+  // Track non-fullscreen window mode reactively so native F11 entry also restores accurately on Esc.
+  effect(() => {
+    const mode = win.state()?.mode;
+    if (mode === "normal" || mode === "maximized") {
+      previousMode = mode;
+    }
+  });
   const toggleFullscreen = () => {
     if (fullscreen()) win.setMode(previousMode);
     else {

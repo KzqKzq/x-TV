@@ -84,6 +84,9 @@ export function buildCinemaPlayerHtml(): string {
   var audioCtx = null;
   var gainNode = null;
   var boostPct = 100;
+  var desiredRate = 1.0;
+  var desiredVolume = 0.9;
+  var desiredMuted = false;
   var lastEmit = 0;
   var hideTimer;
   var live = false;
@@ -91,9 +94,27 @@ export function buildCinemaPlayerHtml(): string {
   var seek = document.getElementById("seek");
   var toggle = document.getElementById("toggle");
   var clock = document.getElementById("clock");
+  var audioSlider = document.getElementById("audio");
+  var exitBtn = document.getElementById("exit");
   function time(s) {
     s = Math.max(0, Math.floor(s || 0));
-    return (Math.floor(s / 60)).toString().padStart(2, "0") + ":" + (s % 60).toString().padStart(2, "0");
+    var h = Math.floor(s / 3600);
+    var m = Math.floor((s % 3600) / 60);
+    var sec = s % 60;
+    var mm = m.toString().padStart(2, "0");
+    var ss = sec.toString().padStart(2, "0");
+    return h > 0 ? h.toString().padStart(2, "0") + ":" + mm + ":" + ss : mm + ":" + ss;
+  }
+  function applyMediaPrefs() {
+    video.playbackRate = desiredRate || 1.0;
+    video.volume = Math.max(0, Math.min(1, desiredVolume));
+    video.muted = Boolean(desiredMuted);
+  }
+  function isHudHovered() {
+    try { return Boolean(hud.matches && hud.matches(":hover")); } catch (e) { return false; }
+  }
+  function hasHudKeyboardFocus() {
+    try { return Boolean(hud.querySelector && hud.querySelector(":focus-visible")); } catch (e) { return false; }
   }
   function syncHud() {
     toggle.textContent = video.paused ? "播放" : "暂停";
@@ -101,32 +122,92 @@ export function buildCinemaPlayerHtml(): string {
     seek.max = Number.isFinite(video.duration) ? video.duration : 100;
     seek.value = video.currentTime || 0;
     clock.textContent = live ? "直播" : time(video.currentTime) + " / " + time(video.duration);
-    document.getElementById("audio").value = video.muted ? 0 : video.volume;
+    audioSlider.value = video.muted ? 0 : video.volume;
   }
   function showHud() {
     document.body.classList.remove("hide-hud");
     clearTimeout(hideTimer);
-    if (!video.paused && !hud.matches(":hover") && !hud.contains(document.activeElement)) {
-      hideTimer = setTimeout(function() { document.body.classList.add("hide-hud"); }, 3000);
+    if (!document.body.classList.contains("fullscreen")) return;
+    if (!video.paused && !isHudHovered() && !hasHudKeyboardFocus()) {
+      hideTimer = setTimeout(function() {
+        if (!video.paused && !isHudHovered() && !hasHudKeyboardFocus()) {
+          document.body.classList.add("hide-hud");
+        }
+      }, 3000);
     }
   }
+  function blurControl(el) {
+    try { if (el && typeof el.blur === "function") el.blur(); } catch (e) {}
+  }
   document.addEventListener("mousemove", showHud);
+  document.addEventListener("pointermove", showHud);
   document.addEventListener("focusin", showHud);
   document.addEventListener("focusout", showHud);
-  document.addEventListener("keydown", function(e) {
-    if (e.key === "F11" && !e.repeat) { e.preventDefault(); emit({ type: "fullscreen" }); }
-    if (e.key === "Escape") { e.preventDefault(); emit({ type: "exitFullscreen" }); }
-    if (e.code === "Space" && e.target === document.body) { e.preventDefault(); window.__libretv.toggle(); }
-    showHud();
+  hud.addEventListener("mouseenter", function() {
+    document.body.classList.remove("hide-hud");
+    clearTimeout(hideTimer);
   });
+  hud.addEventListener("mouseleave", showHud);
+  function handleKeydown(e) {
+    var target = e.target;
+    var tag = target && target.tagName ? String(target.tagName).toUpperCase() : "";
+    if (e.key === "F11" && !e.repeat) {
+      e.preventDefault();
+      emit({ type: "fullscreen" });
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      emit({ type: "exitFullscreen" });
+    } else if (e.code === "Space" && tag !== "BUTTON" && tag !== "INPUT" && tag !== "TEXTAREA") {
+      e.preventDefault();
+      window.__libretv.toggle();
+    } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && tag !== "INPUT" && !live) {
+      e.preventDefault();
+      var delta = e.key === "ArrowRight" ? 10 : -10;
+      var maxDur = Number.isFinite(video.duration) ? video.duration : Infinity;
+      video.currentTime = Math.max(0, Math.min(maxDur, (video.currentTime || 0) + delta));
+      syncHud();
+    } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && tag !== "INPUT") {
+      e.preventDefault();
+      var nextVol = Math.max(0, Math.min(1, Number((video.volume + (e.key === "ArrowUp" ? 0.1 : -0.1)).toFixed(2))));
+      desiredVolume = nextVol;
+      desiredMuted = nextVol === 0;
+      video.muted = desiredMuted;
+      video.volume = nextVol;
+      syncHud();
+    } else if ((e.key === "m" || e.key === "M") && tag !== "INPUT") {
+      e.preventDefault();
+      desiredMuted = !video.muted;
+      video.muted = desiredMuted;
+      syncHud();
+    }
+    showHud();
+  }
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("keydown", handleKeydown, true);
+  } else {
+    document.addEventListener("keydown", handleKeydown, true);
+  }
   video.addEventListener("dblclick", function() { emit({ type: "fullscreen" }); });
-  toggle.onclick = function() { window.__libretv.toggle(); };
-  seek.oninput = function() { video.currentTime = Number(seek.value); };
-  document.getElementById("audio").oninput = function(e) { video.muted = false; video.volume = Number(e.target.value); };
-  document.getElementById("exit").onclick = function() { emit({ type: "exitFullscreen" }); };
+  toggle.onclick = function() { window.__libretv.toggle(); blurControl(toggle); showHud(); };
+  seek.oninput = function() { video.currentTime = Number(seek.value); showHud(); };
+  seek.onchange = function() { blurControl(seek); showHud(); };
+  audioSlider.oninput = function(e) {
+    var val = Math.max(0, Math.min(1, Number(e.target.value)));
+    desiredVolume = val;
+    desiredMuted = val === 0;
+    video.muted = desiredMuted;
+    video.volume = val;
+    showHud();
+  };
+  audioSlider.onchange = function() { blurControl(audioSlider); showHud(); };
+  exitBtn.onclick = function() { blurControl(exitBtn); emit({ type: "exitFullscreen" }); };
   video.addEventListener("timeupdate", syncHud);
   video.addEventListener("volumechange", syncHud);
-  video.addEventListener("volumechange", function() { emit({ type: "audio", muted: video.muted, volume: video.volume }); });
+  video.addEventListener("volumechange", function() {
+    desiredMuted = Boolean(video.muted);
+    desiredVolume = video.volume;
+    emit({ type: "audio", muted: video.muted, volume: video.volume });
+  });
   video.addEventListener("play", function() { syncHud(); showHud(); });
   video.addEventListener("pause", function() { syncHud(); showHud(); });
 
@@ -164,6 +245,8 @@ export function buildCinemaPlayerHtml(): string {
 
   video.addEventListener("loadedmetadata", function() {
     idle.classList.add("hidden");
+    applyMediaPrefs();
+    syncHud();
     emit({
       type: "loaded",
       duration: Number.isFinite(video.duration) ? video.duration : 0,
@@ -203,8 +286,13 @@ export function buildCinemaPlayerHtml(): string {
 
   window.__libretv = {
     setFullscreen: function(enabled) {
-      document.body.classList.toggle("fullscreen", enabled);
-      syncHud(); showHud();
+      document.body.classList.toggle("fullscreen", Boolean(enabled));
+      if (!enabled) {
+        clearTimeout(hideTimer);
+        document.body.classList.remove("hide-hud");
+      }
+      syncHud();
+      showHud();
     },
     load: function(url, startSec, isLive) {
       if (!url) return;
@@ -233,6 +321,7 @@ export function buildCinemaPlayerHtml(): string {
         hls.loadSource(url);
         hls.attachMedia(video);
         hls.on(window.Hls.Events.MANIFEST_PARSED, function() {
+          applyMediaPrefs();
           if (startSec && startSec > 2 && !isLive) {
             video.currentTime = startSec;
           }
@@ -241,6 +330,7 @@ export function buildCinemaPlayerHtml(): string {
       } else {
         video.src = url;
         video.onloadedmetadata = function() {
+          applyMediaPrefs();
           if (startSec && startSec > 2 && !isLive) {
             video.currentTime = startSec;
           }
@@ -248,17 +338,25 @@ export function buildCinemaPlayerHtml(): string {
         };
       }
     },
-    play: function() { video.play().catch(function() {}); },
+    play: function() { applyMediaPrefs(); video.play().catch(function() {}); },
     pause: function() { video.pause(); },
-    toggle: function() { if (video.paused) video.play().catch(function() {}); else video.pause(); },
-    seek: function(sec) { if (Number.isFinite(sec)) video.currentTime = Math.max(0, sec); },
-    setRate: function(rate) { video.playbackRate = rate || 1.0; },
-    setVolume: function(vol) { video.volume = Math.max(0, Math.min(1, vol)); },
+    toggle: function() { if (video.paused) { applyMediaPrefs(); video.play().catch(function() {}); } else video.pause(); },
+    seek: function(sec) { if (Number.isFinite(sec)) { video.currentTime = Math.max(0, sec); syncHud(); } },
+    setRate: function(rate) { desiredRate = rate || 1.0; video.playbackRate = desiredRate; },
+    setVolume: function(vol) {
+      desiredVolume = Math.max(0, Math.min(1, vol));
+      video.volume = desiredVolume;
+      syncHud();
+    },
     setBoost: function(pct) {
       boostPct = pct || 100;
       if (boostPct > 100 || audioCtx) ensureAudioBoost();
     },
-    setMuted: function(muted) { video.muted = Boolean(muted); },
+    setMuted: function(muted) {
+      desiredMuted = Boolean(muted);
+      video.muted = desiredMuted;
+      syncHud();
+    },
     pip: function() {
       if (document.pictureInPictureElement) {
         document.exitPictureInPicture().catch(function() {});

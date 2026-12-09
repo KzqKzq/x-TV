@@ -1,15 +1,27 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use url::Url;
 
 use crate::m3u8::{decode_component, encode_component, filter_ad_segments, rewrite_m3u8_urls};
+
+const MAX_CONCURRENT_IMAGE_FETCHES: usize = 4;
+const MAX_IMAGE_CACHE_ENTRIES: usize = 128;
+const MAX_IMAGE_CACHE_BYTES: usize = 24 * 1024 * 1024;
+const MAX_SINGLE_CACHED_IMAGE_BYTES: usize = 3 * 1024 * 1024;
+const DOUBAN_IMAGE_MIRRORS: [&str; 4] = [
+    "img3.doubanio.com",
+    "img1.doubanio.com",
+    "img2.doubanio.com",
+    "img9.doubanio.com",
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -20,9 +32,129 @@ pub struct ProxyConfig {
 
 static SERVER_STATE: OnceLock<Arc<ProxyServerState>> = OnceLock::new();
 
+#[derive(Clone)]
+struct CachedImage {
+    content_type: String,
+    body: Arc<Vec<u8>>,
+}
+
+struct ImageCache {
+    entries: HashMap<String, CachedImage>,
+    order: VecDeque<String>,
+    total_bytes: usize,
+    max_entries: usize,
+    max_bytes: usize,
+}
+
+impl ImageCache {
+    fn new(max_entries: usize, max_bytes: usize) -> Self {
+        Self {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+            total_bytes: 0,
+            max_entries,
+            max_bytes,
+        }
+    }
+
+    fn get(&self, key: &str) -> Option<CachedImage> {
+        self.entries.get(key).cloned()
+    }
+
+    fn insert(&mut self, key: String, content_type: String, body: Vec<u8>) {
+        let size = body.len();
+        if size == 0 || size > self.max_bytes {
+            return;
+        }
+        if let Some(prev) = self.entries.remove(&key) {
+            self.total_bytes = self.total_bytes.saturating_sub(prev.body.len());
+            self.order.retain(|k| k != &key);
+        }
+        while self.entries.len() >= self.max_entries || self.total_bytes + size > self.max_bytes {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.total_bytes = self.total_bytes.saturating_sub(removed.body.len());
+            }
+        }
+        self.total_bytes += size;
+        self.order.push_back(key.clone());
+        self.entries.insert(
+            key,
+            CachedImage {
+                content_type,
+                body: Arc::new(body),
+            },
+        );
+    }
+}
+
+struct ConcurrencyLimiter {
+    active: Mutex<usize>,
+    cvar: Condvar,
+    max: usize,
+}
+
+struct ConcurrencyPermit<'a> {
+    limiter: &'a ConcurrencyLimiter,
+}
+
+impl ConcurrencyLimiter {
+    fn new(max: usize) -> Self {
+        Self {
+            active: Mutex::new(0),
+            cvar: Condvar::new(),
+            max: max.max(1),
+        }
+    }
+
+    fn acquire(&self) -> ConcurrencyPermit<'_> {
+        let mut guard = self.active.lock().unwrap_or_else(|e| e.into_inner());
+        while *guard >= self.max {
+            guard = self.cvar.wait(guard).unwrap_or_else(|e| e.into_inner());
+        }
+        *guard += 1;
+        ConcurrencyPermit { limiter: self }
+    }
+}
+
+impl Drop for ConcurrencyPermit<'_> {
+    fn drop(&mut self) {
+        let mut guard = self
+            .limiter
+            .active
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        *guard = guard.saturating_sub(1);
+        self.limiter.cvar.notify_one();
+    }
+}
+
 struct ProxyServerState {
     port: u16,
     config: Mutex<ProxyConfig>,
+    api_agent: Mutex<ureq::Agent>,
+    stream_agent: Mutex<ureq::Agent>,
+    image_limiter: ConcurrencyLimiter,
+    image_cache: Mutex<ImageCache>,
+}
+
+fn build_ureq_agent(cfg: &ProxyConfig, timeout_secs: u64) -> Result<ureq::Agent, String> {
+    let mut builder = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(10))
+        .timeout_read(Duration::from_secs(timeout_secs))
+        .redirects(8);
+    if let Some(proxy_str) = cfg
+        .upstream_proxy
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let proxy = ureq::Proxy::new(proxy_str).map_err(|e| format!("无效代理地址: {e}"))?;
+        builder = builder.proxy(proxy);
+    }
+    Ok(builder.build())
 }
 
 impl ProxyServerState {
@@ -30,18 +162,18 @@ impl ProxyServerState {
         format!("http://127.0.0.1:{}", self.port)
     }
 
-    fn build_agent(&self, timeout_secs: u64) -> Result<ureq::Agent, String> {
-        let cfg = self.config.lock().map_err(|e| e.to_string())?.clone();
-        let mut builder = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(10))
-            .timeout_read(Duration::from_secs(timeout_secs))
-            .redirects(8);
-        if let Some(proxy_str) = cfg.upstream_proxy.filter(|s| !s.trim().is_empty()) {
-            let proxy = ureq::Proxy::new(proxy_str.trim())
-                .map_err(|e| format!("无效代理地址: {e}"))?;
-            builder = builder.proxy(proxy);
-        }
-        Ok(builder.build())
+    fn get_api_agent(&self) -> Result<ureq::Agent, String> {
+        self.api_agent
+            .lock()
+            .map(|a| a.clone())
+            .map_err(|e| e.to_string())
+    }
+
+    fn get_stream_agent(&self) -> Result<ureq::Agent, String> {
+        self.stream_agent
+            .lock()
+            .map(|a| a.clone())
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -57,14 +189,25 @@ pub fn ensure_proxy_started() -> Result<u16, String> {
         .map_err(|e| format!("读取本地代理端口失败: {e}"))?
         .port();
 
+    let default_cfg = ProxyConfig {
+        upstream_proxy: None,
+        default_user_agent: Some(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36".to_string(),
+        ),
+    };
+    let api_agent = build_ureq_agent(&default_cfg, 15)?;
+    let stream_agent = build_ureq_agent(&default_cfg, 25)?;
+
     let state = Arc::new(ProxyServerState {
         port,
-        config: Mutex::new(ProxyConfig {
-            upstream_proxy: None,
-            default_user_agent: Some(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36".to_string(),
-            ),
-        }),
+        config: Mutex::new(default_cfg),
+        api_agent: Mutex::new(api_agent),
+        stream_agent: Mutex::new(stream_agent),
+        image_limiter: ConcurrencyLimiter::new(MAX_CONCURRENT_IMAGE_FETCHES),
+        image_cache: Mutex::new(ImageCache::new(
+            MAX_IMAGE_CACHE_ENTRIES,
+            MAX_IMAGE_CACHE_BYTES,
+        )),
     });
 
     if SERVER_STATE.set(state.clone()).is_err() {
@@ -93,9 +236,12 @@ pub fn ensure_proxy_started() -> Result<u16, String> {
 
 pub fn update_proxy_config(cfg: ProxyConfig) -> Result<(), String> {
     let _ = ensure_proxy_started()?;
+    let new_api_agent = build_ureq_agent(&cfg, 15)?;
+    let new_stream_agent = build_ureq_agent(&cfg, 25)?;
     if let Some(state) = SERVER_STATE.get() {
-        let mut guard = state.config.lock().map_err(|e| e.to_string())?;
-        *guard = cfg;
+        *state.config.lock().map_err(|e| e.to_string())? = cfg;
+        *state.api_agent.lock().map_err(|e| e.to_string())? = new_api_agent;
+        *state.stream_agent.lock().map_err(|e| e.to_string())? = new_stream_agent;
     }
     Ok(())
 }
@@ -103,7 +249,7 @@ pub fn update_proxy_config(cfg: ProxyConfig) -> Result<(), String> {
 pub fn http_get_text(url: &str, headers: &HashMap<String, String>) -> Result<String, String> {
     let _ = ensure_proxy_started()?;
     let state = SERVER_STATE.get().ok_or("代理服务未就绪")?;
-    let agent = state.build_agent(15)?;
+    let agent = state.get_api_agent()?;
     let mut req = agent.get(url);
 
     let default_ua = state
@@ -121,6 +267,72 @@ pub fn http_get_text(url: &str, headers: &HashMap<String, String>) -> Result<Str
 
     let resp = req.call().map_err(|e| format!("请求失败: {e}"))?;
     resp.into_string().map_err(|e| format!("读取响应失败: {e}"))
+}
+
+fn is_likely_image_url(raw_url: &str) -> bool {
+    let without_query = raw_url.split('?').next().unwrap_or(raw_url);
+    let lower = without_query.to_ascii_lowercase();
+    lower.ends_with(".jpg")
+        || lower.ends_with(".jpeg")
+        || lower.ends_with(".png")
+        || lower.ends_with(".webp")
+        || lower.ends_with(".avif")
+        || lower.ends_with(".gif")
+        || lower.ends_with(".bmp")
+        || lower.contains("doubanio.com/view/photo/")
+        || lower.contains("lain.bgm.tv/pic/")
+}
+
+fn build_candidate_urls(raw_url: &str) -> Vec<String> {
+    let mut candidates = vec![raw_url.to_string()];
+    let Ok(parsed) = Url::parse(raw_url) else {
+        return candidates;
+    };
+    let Some(host) = parsed.host_str() else {
+        return candidates;
+    };
+    if !DOUBAN_IMAGE_MIRRORS
+        .iter()
+        .any(|m| m.eq_ignore_ascii_case(host))
+    {
+        return candidates;
+    }
+
+    let push_unique = |list: &mut Vec<String>, candidate: String| {
+        if !list.iter().any(|u| u == &candidate) {
+            list.push(candidate);
+        }
+    };
+
+    // Fail over across Douban image CDN mirrors first at the requested resolution.
+    for mirror in DOUBAN_IMAGE_MIRRORS {
+        if mirror.eq_ignore_ascii_case(host) {
+            continue;
+        }
+        let mut alt = parsed.clone();
+        if alt.set_host(Some(mirror)).is_ok() {
+            push_unique(&mut candidates, alt.to_string());
+        }
+    }
+
+    // If an HD `/view/photo/l/public/` image fails (e.g., 404/403/418), fall back to standard poster size.
+    if parsed.path().contains("/view/photo/l/public/") {
+        let fallback_path = parsed
+            .path()
+            .replace("/view/photo/l/public/", "/view/photo/s_ratio_poster/public/");
+        let mut std_same = parsed.clone();
+        std_same.set_path(&fallback_path);
+        push_unique(&mut candidates, std_same.to_string());
+
+        for mirror in DOUBAN_IMAGE_MIRRORS {
+            let mut std_alt = std_same.clone();
+            if std_alt.set_host(Some(mirror)).is_ok() {
+                push_unique(&mut candidates, std_alt.to_string());
+            }
+        }
+    }
+
+    candidates
 }
 
 fn handle_connection(mut stream: TcpStream, state: &ProxyServerState) -> std::io::Result<()> {
@@ -156,7 +368,8 @@ fn handle_connection(mut stream: TcpStream, state: &ProxyServerState) -> std::io
     if method.eq_ignore_ascii_case("OPTIONS") {
         return write_cors_preflight(&mut stream);
     }
-    if !method.eq_ignore_ascii_case("GET") && !method.eq_ignore_ascii_case("HEAD") {
+    let is_head = method.eq_ignore_ascii_case("HEAD");
+    if !method.eq_ignore_ascii_case("GET") && !is_head {
         return write_error(&mut stream, 405, "Method Not Allowed");
     }
 
@@ -169,16 +382,39 @@ fn handle_connection(mut stream: TcpStream, state: &ProxyServerState) -> std::io
             let Some(file_path) = params.get("path") else {
                 return write_error(&mut stream, 400, "Missing path");
             };
-            serve_local_file(&mut stream, PathBuf::from(file_path), &req_headers)
+            serve_local_file(&mut stream, PathBuf::from(file_path), &req_headers, is_head)
         }
         "/stream" => {
             let Some(raw_url) = params.get("url") else {
                 return write_error(&mut stream, 400, "Missing url");
             };
-            serve_remote_stream(&mut stream, state, raw_url, &params, &req_headers)
+            serve_remote_stream(&mut stream, state, raw_url, &params, &req_headers, is_head)
         }
         _ => write_error(&mut stream, 404, "Not Found"),
     }
+}
+
+fn write_cached_image(
+    stream: &mut TcpStream,
+    cached: &CachedImage,
+    is_head: bool,
+) -> std::io::Result<()> {
+    let head = format!(
+        "HTTP/1.1 200 OK\r\n\
+         Content-Type: {}\r\n\
+         Content-Length: {}\r\n\
+         Access-Control-Allow-Origin: *\r\n\
+         Access-Control-Allow-Headers: *\r\n\
+         Cache-Control: public, max-age=3600\r\n\
+         Connection: close\r\n\r\n",
+        cached.content_type,
+        cached.body.len()
+    );
+    stream.write_all(head.as_bytes())?;
+    if !is_head {
+        stream.write_all(&cached.body)?;
+    }
+    Ok(())
 }
 
 fn serve_remote_stream(
@@ -187,54 +423,110 @@ fn serve_remote_stream(
     raw_url: &str,
     params: &HashMap<String, String>,
     req_headers: &HashMap<String, String>,
+    is_head: bool,
 ) -> std::io::Result<()> {
     if !(raw_url.starts_with("http://") || raw_url.starts_with("https://")) {
         return write_error(stream, 400, "Unsupported scheme");
     }
 
-    let agent = match state.build_agent(25) {
+    let is_image_req = is_likely_image_url(raw_url) && !req_headers.contains_key("range");
+    let cache_key = if is_image_req {
+        let custom_ref = params.get("ref").map(String::as_str).unwrap_or("");
+        Some(format!("{raw_url}|{custom_ref}"))
+    } else {
+        None
+    };
+
+    if let Some(key) = &cache_key {
+        if let Ok(cache) = state.image_cache.lock() {
+            if let Some(hit) = cache.get(key) {
+                return write_cached_image(stream, &hit, is_head);
+            }
+        }
+    }
+
+    // Throttle concurrent poster/image fetches so burst grid loads don't trigger upstream CDN resets.
+    let _image_permit = if is_image_req {
+        Some(state.image_limiter.acquire())
+    } else {
+        None
+    };
+
+    // Re-check cache after acquiring permit to coalesce duplicate concurrent poster fetches.
+    if let Some(key) = &cache_key {
+        if let Ok(cache) = state.image_cache.lock() {
+            if let Some(hit) = cache.get(key) {
+                return write_cached_image(stream, &hit, is_head);
+            }
+        }
+    }
+
+    let agent = match state.get_stream_agent() {
         Ok(a) => a,
         Err(e) => return write_error(stream, 502, &e),
     };
 
-    let build_req = || {
-        let mut req = agent.get(raw_url);
-        if let Some(referer) = params.get("ref").filter(|s| !s.is_empty()) {
-            req = req.set("Referer", referer);
-        } else if raw_url.contains("doubanio.com") {
-            req = req.set("Referer", "https://movie.douban.com/");
-        }
-        if let Some(ua) = params.get("ua").filter(|s| !s.is_empty()) {
-            req = req.set("User-Agent", ua);
-        } else if let Ok(cfg) = state.config.lock() {
-            if let Some(ua) = &cfg.default_user_agent {
-                req = req.set("User-Agent", ua);
-            }
-        }
-        if let Some(range) = req_headers.get("range") {
-            req = req.set("Range", range);
-        }
-        req
-    };
+    let default_ua = state
+        .config
+        .lock()
+        .ok()
+        .and_then(|c| c.default_user_agent.clone());
 
-    // Retry transient connection drops (e.g. flaky CDN nodes) up to 3 times.
+    let candidates = build_candidate_urls(raw_url);
+    let max_attempts_per_candidate: u64 = if candidates.len() > 1 { 2 } else { 3 };
+
     let mut last_err = String::new();
     let mut resp_opt = None;
-    for attempt in 0..3 {
-        match build_req().call() {
-            Ok(r) => {
-                resp_opt = Some(r);
-                break;
+    'outer: for candidate in &candidates {
+        for attempt in 0..max_attempts_per_candidate {
+            let mut req = agent.get(candidate);
+            if let Some(referer) = params.get("ref").filter(|s| !s.is_empty()) {
+                req = req.set("Referer", referer);
+            } else if candidate.contains("doubanio.com") {
+                req = req.set("Referer", "https://movie.douban.com/");
             }
-            Err(e) => {
-                last_err = e.to_string();
-                if matches!(e, ureq::Error::Status(_, _)) {
+            if let Some(ua) = params.get("ua").filter(|s| !s.is_empty()) {
+                req = req.set("User-Agent", ua);
+            } else if let Some(ua) = &default_ua {
+                req = req.set("User-Agent", ua);
+            }
+            if is_image_req {
+                req = req
+                    .set(
+                        "Accept",
+                        "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+                    )
+                    .set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
+            }
+            if let Some(range) = req_headers.get("range") {
+                req = req.set("Range", range);
+            }
+
+            match req.call() {
+                Ok(r) => {
+                    resp_opt = Some(r);
+                    break 'outer;
+                }
+                Err(ureq::Error::Status(code, _)) => {
+                    last_err = format!("HTTP {code} ({candidate})");
+                    let transient = code == 429 || code >= 500;
+                    if transient && attempt + 1 < max_attempts_per_candidate {
+                        thread::sleep(Duration::from_millis(180 * (attempt + 1)));
+                        continue;
+                    }
+                    // Move on to the next Douban mirror/size candidate if available.
                     break;
                 }
-                thread::sleep(Duration::from_millis(250 * (attempt + 1)));
+                Err(e) => {
+                    last_err = e.to_string();
+                    if attempt + 1 < max_attempts_per_candidate {
+                        thread::sleep(Duration::from_millis(200 * (attempt + 1)));
+                    }
+                }
             }
         }
     }
+
     let resp = match resp_opt {
         Some(r) => r,
         None => return write_error(stream, 502, &format!("Upstream error: {last_err}")),
@@ -252,7 +544,11 @@ fn serve_remote_stream(
 
     if is_playlist {
         let mut body = String::new();
-        if let Err(e) = resp.into_reader().take(8 * 1024 * 1024).read_to_string(&mut body) {
+        if let Err(e) = resp
+            .into_reader()
+            .take(8 * 1024 * 1024)
+            .read_to_string(&mut body)
+        {
             return write_error(stream, 502, &format!("Playlist read failed: {e}"));
         }
         let strip_ads = params.get("strip_ads").map(|v| v == "1").unwrap_or(true);
@@ -289,11 +585,83 @@ fn serve_remote_stream(
             bytes.len()
         );
         stream.write_all(headers.as_bytes())?;
-        return stream.write_all(bytes);
+        if !is_head {
+            stream.write_all(bytes)?;
+        }
+        return Ok(());
     }
 
     let content_range = resp.header("content-range").map(|s| s.to_string());
     let content_length = resp.header("content-length").map(|s| s.to_string());
+    let parsed_len = content_length
+        .as_deref()
+        .and_then(|s| s.parse::<usize>().ok());
+
+    // Cache normal 200 image payloads up to MAX_SINGLE_CACHED_IMAGE_BYTES for instant reuse.
+    if status == 200
+        && content_type.to_ascii_lowercase().starts_with("image/")
+        && cache_key.is_some()
+        && parsed_len.map(|n| n <= MAX_SINGLE_CACHED_IMAGE_BYTES).unwrap_or(true)
+    {
+        let mut reader = resp.into_reader();
+        let mut buffered = Vec::with_capacity(parsed_len.unwrap_or(64 * 1024).min(512 * 1024));
+        let mut chunk = [0u8; 32 * 1024];
+        let mut exceeded = false;
+        loop {
+            let n = match reader.read(&mut chunk) {
+                Ok(n) => n,
+                Err(e) => return write_error(stream, 502, &format!("Image read failed: {e}")),
+            };
+            if n == 0 {
+                break;
+            }
+            buffered.extend_from_slice(&chunk[..n]);
+            if buffered.len() > MAX_SINGLE_CACHED_IMAGE_BYTES {
+                exceeded = true;
+                break;
+            }
+        }
+
+        if !exceeded {
+            let cached = CachedImage {
+                content_type: content_type.clone(),
+                body: Arc::new(buffered),
+            };
+            if let Some(key) = cache_key {
+                if let Ok(mut cache) = state.image_cache.lock() {
+                    cache.insert(key, content_type, (*cached.body).clone());
+                }
+            }
+            return write_cached_image(stream, &cached, is_head);
+        }
+
+        // Large image > 3 MB: stream prefix + remaining bytes directly.
+        let mut head = format!(
+            "HTTP/1.1 200 OK\r\n\
+             Content-Type: {}\r\n\
+             Access-Control-Allow-Origin: *\r\n\
+             Access-Control-Allow-Headers: *\r\n\
+             Cache-Control: public, max-age=3600\r\n\
+             Connection: close\r\n",
+            content_type
+        );
+        if let Some(cl) = content_length {
+            head.push_str(&format!("Content-Length: {}\r\n", cl));
+        }
+        head.push_str("\r\n");
+        stream.write_all(head.as_bytes())?;
+        if !is_head {
+            stream.write_all(&buffered)?;
+            loop {
+                let n = reader.read(&mut chunk)?;
+                if n == 0 {
+                    break;
+                }
+                stream.write_all(&chunk[..n])?;
+            }
+        }
+        return Ok(());
+    }
 
     let mut head = format!(
         "HTTP/1.1 {} {}\r\n\
@@ -315,6 +683,10 @@ fn serve_remote_stream(
     head.push_str("\r\n");
     stream.write_all(head.as_bytes())?;
 
+    if is_head {
+        return Ok(());
+    }
+
     let mut reader = resp.into_reader();
     let mut buf = [0u8; 32 * 1024];
     loop {
@@ -331,6 +703,7 @@ fn serve_local_file(
     stream: &mut TcpStream,
     path: PathBuf,
     req_headers: &HashMap<String, String>,
+    is_head: bool,
 ) -> std::io::Result<()> {
     let mut file = match File::open(&path) {
         Ok(f) => f,
@@ -364,6 +737,9 @@ fn serve_local_file(
             mime, count, start, end, len
         );
         stream.write_all(head.as_bytes())?;
+        if is_head {
+            return Ok(());
+        }
         return copy_exact(&mut file, stream, count);
     }
 
@@ -377,6 +753,9 @@ fn serve_local_file(
         mime, len
     );
     stream.write_all(head.as_bytes())?;
+    if is_head {
+        return Ok(());
+    }
     copy_exact(&mut file, stream, len)
 }
 
@@ -475,5 +854,88 @@ mod tests {
             Some("https://cdn.example/index.m3u8")
         );
         assert_eq!(map.get("strip_ads").map(String::as_str), Some("1"));
+    }
+
+    #[test]
+    fn builds_douban_mirror_and_size_failover_candidates() {
+        let url = "https://img3.doubanio.com/view/photo/l/public/p2912345678.jpg";
+        let candidates = build_candidate_urls(url);
+        assert_eq!(candidates[0], url);
+        assert!(candidates.contains(&"https://img1.doubanio.com/view/photo/l/public/p2912345678.jpg".to_string()));
+        assert!(candidates.contains(&"https://img2.doubanio.com/view/photo/l/public/p2912345678.jpg".to_string()));
+        assert!(candidates.contains(&"https://img9.doubanio.com/view/photo/l/public/p2912345678.jpg".to_string()));
+        assert!(candidates.contains(&"https://img3.doubanio.com/view/photo/s_ratio_poster/public/p2912345678.jpg".to_string()));
+        assert!(candidates.contains(&"https://img1.doubanio.com/view/photo/s_ratio_poster/public/p2912345678.jpg".to_string()));
+        assert_eq!(candidates.len(), 8);
+
+        let non_douban = "https://cdn.example.com/poster.jpg";
+        assert_eq!(build_candidate_urls(non_douban), vec![non_douban.to_string()]);
+    }
+
+    #[test]
+    fn image_cache_evicts_oldest_entries_when_limits_exceeded() {
+        let mut cache = ImageCache::new(2, 10);
+        cache.insert("a".to_string(), "image/jpeg".to_string(), vec![1, 2, 3, 4]);
+        cache.insert("b".to_string(), "image/png".to_string(), vec![5, 6, 7, 8]);
+        assert!(cache.get("a").is_some());
+        assert!(cache.get("b").is_some());
+
+        // Inserting "c" exceeds both entry limit (2) and byte limit (10)
+        cache.insert("c".to_string(), "image/webp".to_string(), vec![9, 10, 11, 12]);
+        assert!(cache.get("a").is_none());
+        assert!(cache.get("b").is_some());
+        assert!(cache.get("c").is_some());
+        assert_eq!(cache.total_bytes, 8);
+    }
+
+    #[test]
+    fn proxy_caches_upstream_images_across_repeated_requests() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let upstream = TcpListener::bind("127.0.0.1:0").expect("bind mock upstream");
+        let upstream_port = upstream.local_addr().unwrap().port();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_bg = hits.clone();
+        let payload = b"\xff\xd8\xff\xe0MOCKJPEGDATA".to_vec();
+        let payload_bg = payload.clone();
+
+        thread::spawn(move || {
+            for incoming in upstream.incoming().take(2) {
+                let Ok(mut conn) = incoming else { break };
+                hits_bg.fetch_add(1, Ordering::SeqCst);
+                let mut reader = BufReader::new(conn.try_clone().unwrap());
+                let mut line = String::new();
+                while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                    if line == "\r\n" || line == "\n" {
+                        break;
+                    }
+                    line.clear();
+                }
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    payload_bg.len()
+                );
+                let _ = conn.write_all(head.as_bytes());
+                let _ = conn.write_all(&payload_bg);
+            }
+        });
+
+        let proxy_port = ensure_proxy_started().expect("start local proxy");
+        let target = format!("http://127.0.0.1:{upstream_port}/poster.jpg");
+        let proxy_url = format!(
+            "http://127.0.0.1:{proxy_port}/stream?url={}",
+            encode_component(&target)
+        );
+
+        let agent = ureq::AgentBuilder::new().build();
+        for _ in 0..2 {
+            let resp = agent.get(&proxy_url).call().expect("proxy request ok");
+            assert_eq!(resp.status(), 200);
+            assert_eq!(resp.header("content-type"), Some("image/jpeg"));
+            let mut body = Vec::new();
+            resp.into_reader().read_to_end(&mut body).unwrap();
+            assert_eq!(body, payload);
+        }
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
     }
 }

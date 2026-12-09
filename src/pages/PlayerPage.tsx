@@ -85,6 +85,16 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
     return buildPlayableStreamUrl(ep.url, { stripAds: settings().adFilterEnabled });
   });
 
+  // Reset per-episode display state cleanly whenever the active stream changes.
+  effect(() => {
+    const url = playableUrl();
+    if (!url) return;
+    const sess = playerSession();
+    currentSec.set(sess?.resumePositionSec ?? 0);
+    resolutionLabel.set("");
+    skippedIntroOnce = false;
+  });
+
   const currentMarkers = computed(() => {
     const sess = playerSession();
     if (!sess) return { introStartSec: 0, introEndSec: 90, outroStartSec: 2400, autoSkip: true };
@@ -250,7 +260,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                 <GlassSurface class="gap-2.5 px-4 py-3">
                   {/* Seek Scrubber */}
                   <View class="flex-row items-center gap-3">
-                    <Text class="w-12 font-mono text-xs text-muted-foreground">
+                    <Text class="w-16 font-mono text-xs text-muted-foreground">
                       {formatTimecode(currentSec())}
                     </Text>
                     <Slider
@@ -268,7 +278,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                       }}
                       class="flex-1"
                     />
-                    <Text class="w-12 text-right font-mono text-xs text-muted-foreground">
+                    <Text class="w-16 text-right font-mono text-xs text-muted-foreground">
                       {formatTimecode(durationSec())}
                     </Text>
                   </View>

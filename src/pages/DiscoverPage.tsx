@@ -55,7 +55,7 @@ export function DiscoverPage() {
   const cardMotions = Array.from({ length: 12 }, () =>
     createMotion({ initial: { opacity: 0, translateY: 14 } }),
   );
-  const heroBgFailed = signal(false);
+  const heroBgStage = signal<"hd" | "std" | "failed">("hd");
 
   const heroPool = computed(() => discoverItems().slice(0, 4));
   const activeHero = computed<DiscoverCard | undefined>(
@@ -68,12 +68,12 @@ export function DiscoverPage() {
 
   effect(() => {
     heroIndex();
-    heroBgFailed.set(false);
+    heroBgStage.set("hd");
   });
 
   effect(() => {
     const items = discoverItems();
-    heroBgFailed.set(false);
+    heroBgStage.set("hd");
     const activeHandles = cardMotions.slice(0, Math.min(items.length, cardMotions.length));
     playStaggerEntrance(activeHandles, 36);
   });
@@ -85,10 +85,15 @@ export function DiscoverPage() {
         <If when={activeHero()}>
           {(hero) => (
             <View class="relative h-88 w-full overflow-hidden bg-muted">
-              <If when={Boolean(hero().backdrop || hero().poster) && !heroBgFailed()}>
+              <If when={Boolean(hero().backdrop || hero().poster) && heroBgStage() !== "failed"}>
                 <Image
-                  src={buildProxiedImageUrl(hero().backdrop || hero().poster, { hd: true })!}
-                  onError={() => heroBgFailed.set(true)}
+                  src={buildProxiedImageUrl(hero().backdrop || hero().poster, {
+                    hd: heroBgStage() === "hd",
+                  })!}
+                  onError={() => {
+                    if (heroBgStage() === "hd") heroBgStage.set("std");
+                    else heroBgStage.set("failed");
+                  }}
                   style={{ objectPosition: "center 22%" }}
                   class="absolute inset-0 size-full object-cover"
                 />
