@@ -510,3 +510,30 @@ test("in-app updater compares semver, auto-pops modal on startup, supports skip 
   await app.press("id:settings-check-update-btn");
   await app.waitFor("id:update-modal");
 });
+
+test("frameless Liquid Glass window controls highlight visibly on hover", async () => {
+  resetStoreForTest();
+  const app = await open("./App.tsx", {
+    width: 1240,
+    height: 800,
+    platform: "windows",
+  });
+
+  await app.waitFor("id:window-control-minimize");
+  await app.waitFor("id:window-control-maximize");
+  await app.waitFor("id:window-control-close");
+
+  expect(app.viewStyle("id:window-control-minimize")?.backgroundColor).toBeUndefined();
+  expect(app.viewStyle("id:window-control-close")?.backgroundColor).toBeUndefined();
+
+  await app.hover("id:window-control-minimize");
+  expect(app.viewStyle("id:window-control-minimize")?.backgroundColor).toBeDefined();
+
+  await app.hover("id:window-control-maximize");
+  expect(app.viewStyle("id:window-control-maximize")?.backgroundColor).toBeDefined();
+
+  await app.hover("id:window-control-close");
+  const closeBg = app.viewStyle("id:window-control-close")?.backgroundColor;
+  expect(closeBg).toBeDefined();
+  expect(closeBg).not.toBe("#00000000");
+});

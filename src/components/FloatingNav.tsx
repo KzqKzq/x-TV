@@ -1,4 +1,4 @@
-import { Text, View, colorScheme } from "nsh";
+import { Text, View, colorScheme, signal } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { Button as BaseButton } from "nsh/base";
 import type { NavRoute } from "../types";
@@ -30,6 +30,7 @@ const NAV_ITEMS: Array<{ route: NavRoute; label: string; icon: IconName }> = [
  */
 export function FloatingNav(props: { onFocusSearch?: () => void }) {
   const win = currentWindow();
+  const closeHovered = signal(false);
   const isDark = () =>
     settings().themeMode === "dark" ||
     (settings().themeMode === "system" && colorScheme() === "dark");
@@ -128,28 +129,41 @@ export function FloatingNav(props: { onFocusSearch?: () => void }) {
             onPress={toggleQuickTheme}
           />
 
-          <If when={win.titleBar().right === 0}>
-          <GlassSurface pill class="h-8 flex-row items-center px-1 gap-0.5">
+          <If when={win.titleBar().left === 0 && win.titleBar().right === 0}>
+          <GlassSurface pill class="h-9 flex-row items-center gap-0.5 px-1">
             <View
               desktop={{ windowControl: "minimize" }}
+              testID="window-control-minimize"
               accessibilityLabel="最小化窗口"
-              class="size-6 items-center justify-center rounded-full hover:bg-foreground/10"
+              class="size-7 items-center justify-center rounded-full hover:bg-foreground/15 active:bg-foreground/25"
             >
-              <Icon name="minus" size={12} color="muted-foreground" />
+              <Icon name="minus" size={13} color="foreground" />
             </View>
             <View
               desktop={{ windowControl: "maximize" }}
+              testID="window-control-maximize"
               accessibilityLabel="最大化或还原窗口"
-              class="size-6 items-center justify-center rounded-full hover:bg-foreground/10"
+              class="size-7 items-center justify-center rounded-full hover:bg-foreground/15 active:bg-foreground/25"
             >
-              <Icon name="maximize" size={11} color="muted-foreground" />
+              <Icon
+                name={win.state()?.mode === "maximized" ? "minimize" : "maximize"}
+                size={11}
+                color="foreground"
+              />
             </View>
             <View
               desktop={{ windowControl: "close" }}
+              testID="window-control-close"
               accessibilityLabel="关闭窗口"
-              class="size-6 items-center justify-center rounded-full hover:bg-foreground/15"
+              onMouseEnter={() => closeHovered.set(true)}
+              onMouseLeave={() => closeHovered.set(false)}
+              class="size-7 items-center justify-center rounded-full hover:bg-destructive active:bg-destructive/80"
             >
-              <Icon name="x" size={12} color="muted-foreground" />
+              <Icon
+                name="x"
+                size={13}
+                color={closeHovered() ? "destructive-foreground" : "foreground"}
+              />
             </View>
           </GlassSurface>
           </If>

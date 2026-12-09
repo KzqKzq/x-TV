@@ -13,7 +13,7 @@
     "defaultSize": { "width": 1240, "height": 800 },
     "defaultPosition": "center",
     "minSize": { "width": 960, "height": 640 },
-    "titleBar": { "style": "hidden" },
+    "frame": "none",
     "restoreBounds": true
   },
   "application": {
