@@ -75,10 +75,11 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
     const sess = playerSession();
     const ep = currentEpisode();
     if (!sess) return "";
-    if (sess.localFilePath) {
+    const localPath = ep?.localPath ?? sess.localFilePath;
+    if (localPath) {
       return buildPlayableStreamUrl(ep?.url ?? "", {
         stripAds: false,
-        localFilePath: sess.localFilePath,
+        localFilePath: localPath,
       });
     }
     if (!ep?.url) return "";
@@ -442,20 +443,22 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                         <Text class="text-xs font-semibold text-foreground">
                           {`共 ${sess().episodes.length} 集`}
                         </Text>
-                        <Button
-                          size="xs"
-                          pill
-                          variant="outline"
-                          icon="download"
-                          onPress={() => {
-                            const activeAlt =
-                              sess().alternatives.find((a) => a.sourceId === sess().sourceId) ??
-                              sess().alternatives[0];
-                            if (activeAlt) enqueueDownload(activeAlt, sess().episodeIndex, sess().alternatives);
-                          }}
-                        >
-                          缓存当前集
-                        </Button>
+                        <If when={!sess().localFilePath}>
+                          <Button
+                            size="xs"
+                            pill
+                            variant="outline"
+                            icon="download"
+                            onPress={() => {
+                              const activeAlt =
+                                sess().alternatives.find((a) => a.sourceId === sess().sourceId) ??
+                                sess().alternatives[0];
+                              if (activeAlt) enqueueDownload(activeAlt, sess().episodeIndex, sess().alternatives);
+                            }}
+                          >
+                            缓存当前集
+                          </Button>
+                        </If>
                       </View>
 
                       <View class="flex-row flex-wrap gap-2">

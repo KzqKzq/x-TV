@@ -443,14 +443,35 @@ export function playLocalDownload(task: DownloadTask): void {
     showToast("本地缓存文件尚未完成", { tone: "warning" });
     return;
   }
+  const key = task.title.trim();
+  const siblings = downloads()
+    .filter((d) => d.title.trim() === key && d.status === "completed" && Boolean(d.localPath))
+    .sort((a, b) => a.episodeIndex - b.episodeIndex || a.createdAt - b.createdAt);
+
+  const episodes =
+    siblings.length > 0
+      ? siblings.map((d) => ({
+          index: d.episodeIndex,
+          title: d.episodeTitle,
+          url: d.streamUrl,
+          localPath: d.localPath,
+        }))
+      : [{ index: task.episodeIndex, title: task.episodeTitle, url: task.streamUrl, localPath: task.localPath }];
+
+  const startIdx = Math.max(
+    0,
+    siblings.findIndex((d) => d.id === task.id),
+  );
+
   batch(() => {
     playerSession.set({
       title: task.title,
       vodId: task.vodId,
       sourceId: task.sourceId,
       sourceName: `${task.sourceName} · 本地缓存`,
-      episodes: [{ index: task.episodeIndex, title: task.episodeTitle, url: task.streamUrl }],
-      episodeIndex: 0,
+      poster: task.poster,
+      episodes,
+      episodeIndex: startIdx,
       alternatives: [],
       localFilePath: task.localPath,
       resumePositionSec: 0,
@@ -547,6 +568,8 @@ export function enqueueDownload(
   const task: DownloadTask = {
     id: `dl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     title: item.title,
+    poster: item.poster,
+    year: item.year,
     episodeTitle: ep.title,
     sourceId: item.sourceId,
     sourceName: item.sourceName,
@@ -598,6 +621,18 @@ export function resumeDownload(taskId: string): void {
       }
     },
   });
+}
+
+export async function deleteDownloadCollection(titleKey: string): Promise<void> {
+  const normalized = titleKey.trim();
+  const targets = downloads().filter((d) => d.title.trim() === normalized);
+  for (const task of targets) {
+    pauseDownloadTask(task.id);
+    await removeDownloadedFile(task.localPath, task);
+  }
+  layoutEase();
+  downloads.set(downloads().filter((d) => d.title.trim() !== normalized));
+  schedulePersist();
 }
 
 export async function deleteDownload(taskId: string): Promise<void> {

@@ -3,6 +3,7 @@ import { parsePlayUrlEpisodes, groupSearchResults } from "./src/services/cms";
 import { parseM3uPlaylist, parseXmltvEpg, exportChannelsToM3u } from "./src/services/live";
 import { parseSubscriptionPayload } from "./src/services/subscription";
 import { resetStoreForTest } from "./src/store";
+import { groupDownloadCollections } from "./src/pages/DownloadsPage";
 import { CURATED_DISCOVER_CATALOG, mixDiscoverCards, filterCuratedCatalog } from "./src/services/recommend";
 
 test("Discover refresh bypasses cache and the ten minute timer stops off-page", async () => {
@@ -241,4 +242,104 @@ https://live.test/cctv1.m3u8`;
   );
   expect(sub.vodSources.length).toBe(1);
   expect(sub.iptvSubscriptions.length).toBe(1);
+});
+
+test("DownloadsPage groups same-series episodes into a magazine booklet and opens episode directory", async () => {
+  const grouped = groupDownloadCollections([
+    {
+      id: "ep2",
+      title: "庆余年 第一季",
+      episodeTitle: "第02集",
+      sourceId: "ffzy",
+      sourceName: "非凡影视",
+      vodId: "1",
+      episodeIndex: 1,
+      streamUrl: "https://example.test/2.m3u8",
+      status: "downloading",
+      progress: 40,
+      completedSegments: 40,
+      totalSegments: 100,
+      bytesDownloaded: 20_000_000,
+      speedBytesPerSec: 1_500_000,
+      createdAt: 200,
+    },
+    {
+      id: "ep1",
+      title: "庆余年 第一季",
+      episodeTitle: "第01集",
+      sourceId: "ffzy",
+      sourceName: "非凡影视",
+      vodId: "1",
+      episodeIndex: 0,
+      streamUrl: "https://example.test/1.m3u8",
+      status: "completed",
+      progress: 100,
+      completedSegments: 100,
+      totalSegments: 100,
+      bytesDownloaded: 350_000_000,
+      speedBytesPerSec: 0,
+      localPath: "C:\\downloads\\1.m3u8",
+      createdAt: 100,
+    },
+  ]);
+  expect(grouped.length).toBe(1);
+  expect(grouped[0].tasks.map((t) => t.id)).toEqual(["ep1", "ep2"]);
+  expect(grouped[0].completedCount).toBe(1);
+  expect(grouped[0].downloadingCount).toBe(1);
+  expect(grouped[0].aggregateProgress).toBe(70);
+
+  const app = await open("./App.tsx", {
+    width: 1240,
+    height: 800,
+    platform: "windows",
+    storage: {
+      "libretv.desktop.state.v1": JSON.stringify({
+        downloads: [
+          {
+            id: "dl-1",
+            title: "庆余年 第一季",
+            episodeTitle: "第01集",
+            sourceId: "ffzy",
+            sourceName: "非凡影视",
+            vodId: "1",
+            episodeIndex: 0,
+            streamUrl: "https://example.test/1.m3u8",
+            status: "completed",
+            progress: 100,
+            completedSegments: 100,
+            totalSegments: 100,
+            bytesDownloaded: 350_000_000,
+            speedBytesPerSec: 0,
+            localPath: "C:\\downloads\\ep1\\index.m3u8",
+            createdAt: 100,
+          },
+          {
+            id: "dl-2",
+            title: "庆余年 第一季",
+            episodeTitle: "第02集",
+            sourceId: "ffzy",
+            sourceName: "非凡影视",
+            vodId: "1",
+            episodeIndex: 1,
+            streamUrl: "https://example.test/2.m3u8",
+            status: "paused",
+            progress: 25,
+            completedSegments: 25,
+            totalSegments: 100,
+            bytesDownloaded: 50_000_000,
+            speedBytesPerSec: 0,
+            createdAt: 200,
+          },
+        ],
+      }),
+    },
+  });
+
+  await app.press("id:nav-tab-downloads");
+  await app.waitFor("id:download-booklet-庆余年 第一季");
+  expect(app.texts()).toContain("杂志合集 · 1 部 · 1/2 集就绪");
+  await app.press("id:download-booklet-open-庆余年 第一季");
+  await app.waitFor("id:download-booklet-dialog");
+  await app.press("id:download-episode-play-dl-1");
+  await app.waitFor("id:cinema-player-viewport");
 });

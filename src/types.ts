@@ -30,6 +30,7 @@ export interface VodEpisode {
   index: number;
   title: string;
   url: string;
+  localPath?: string;
 }
 
 export interface VodItem {
@@ -106,6 +107,8 @@ export type DownloadStatus = "queued" | "downloading" | "paused" | "completed" |
 export interface DownloadTask {
   id: string;
   title: string;
+  poster?: string;
+  year?: string;
   episodeTitle: string;
   sourceId: string;
   sourceName: string;

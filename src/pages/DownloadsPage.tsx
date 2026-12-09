@@ -1,15 +1,52 @@
-import { Scroll, Text, View, effect } from "nsh";
+import { Scroll, Text, View, computed, effect, signal } from "nsh";
+import { Button as BaseButton } from "nsh/base";
+import type { DownloadTask } from "../types";
 import {
   deleteDownload,
+  deleteDownloadCollection,
+  discoverItems,
   downloads,
+  history,
   navigate,
   pauseDownload,
   playLocalDownload,
   resumeDownload,
 } from "../store";
 import { getDownloadsRootDir } from "../services/downloader";
-import { createPageMotion } from "../motion";
-import { Badge, Button, Empty, Icon, ProgressBar, Surface } from "../ui";
+import { MOTION_CLASS, createPageMotion } from "../motion";
+import {
+  Badge,
+  Button,
+  Dialog,
+  Empty,
+  Icon,
+  ProgressBar,
+  Separator,
+  Surface,
+  Tab,
+  Tabs,
+  confirmAction,
+} from "../ui";
+import { PosterImage } from "../components/PosterImage";
+
+export interface DownloadCollection {
+  key: string;
+  title: string;
+  poster?: string;
+  year?: string;
+  sourceNames: string[];
+  tasks: DownloadTask[];
+  completedCount: number;
+  downloadingCount: number;
+  pausedCount: number;
+  failedCount: number;
+  totalBytes: number;
+  activeSpeed: number;
+  aggregateProgress: number;
+  latestCreatedAt: number;
+}
+
+type BookletFilter = "all" | "active" | "completed";
 
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return "0 MB";
@@ -18,144 +55,610 @@ function formatBytes(bytes: number): string {
   return `${(mb / 1024).toFixed(2)} GB`;
 }
 
-/** Offline HLS / MP4 download manager and local playback queue. */
+/** Groups individual episode download tasks into series-level Magazine Booklets sorted by recency. */
+export function groupDownloadCollections(
+  tasks: DownloadTask[],
+  fallbackPosters: Record<string, string> = {},
+): DownloadCollection[] {
+  const buckets = new Map<string, DownloadTask[]>();
+  for (const task of tasks) {
+    const key = task.title.trim() || "未命名影片";
+    const list = buckets.get(key);
+    if (list) list.push(task);
+    else buckets.set(key, [task]);
+  }
+
+  const collections: DownloadCollection[] = [];
+  for (const [key, list] of buckets.entries()) {
+    const sortedTasks = [...list].sort(
+      (a, b) => a.episodeIndex - b.episodeIndex || a.createdAt - b.createdAt,
+    );
+    const sourceNames: string[] = [];
+    let poster: string | undefined;
+    let year: string | undefined;
+    let completedCount = 0;
+    let downloadingCount = 0;
+    let pausedCount = 0;
+    let failedCount = 0;
+    let totalBytes = 0;
+    let activeSpeed = 0;
+    let progressSum = 0;
+    let latestCreatedAt = 0;
+
+    for (const t of sortedTasks) {
+      if (!poster && t.poster) poster = t.poster;
+      if (!year && t.year) year = t.year;
+      if (t.sourceName && !sourceNames.includes(t.sourceName)) sourceNames.push(t.sourceName);
+      if (t.status === "completed") completedCount++;
+      else if (t.status === "downloading" || t.status === "queued") downloadingCount++;
+      else if (t.status === "paused") pausedCount++;
+      else if (t.status === "failed") failedCount++;
+
+      totalBytes += t.bytesDownloaded;
+      if (t.status === "downloading") activeSpeed += t.speedBytesPerSec;
+      progressSum += t.status === "completed" ? 100 : t.progress;
+      if (t.createdAt > latestCreatedAt) latestCreatedAt = t.createdAt;
+    }
+
+    if (!poster) poster = fallbackPosters[key];
+
+    collections.push({
+      key,
+      title: key,
+      poster,
+      year,
+      sourceNames,
+      tasks: sortedTasks,
+      completedCount,
+      downloadingCount,
+      pausedCount,
+      failedCount,
+      totalBytes,
+      activeSpeed,
+      aggregateProgress: Math.round(progressSum / sortedTasks.length),
+      latestCreatedAt,
+    });
+  }
+
+  collections.sort((a, b) => b.latestCreatedAt - a.latestCreatedAt);
+  return collections;
+}
+
+/** Magazine-booklet style offline series collection manager with expandable episode directory spread. */
 export function DownloadsPage() {
   const pageMotion = createPageMotion();
+  const activeFilter = signal<BookletFilter>("all");
+  const openedCollectionKey = signal<string | null>(null);
 
   effect(() => {
     void pageMotion.play("fadeInUp", { duration: 220 });
   });
 
-  const completedCount = () => downloads().filter((d) => d.status === "completed").length;
+  const fallbackPosters = computed<Record<string, string>>(() => {
+    const map: Record<string, string> = {};
+    for (const h of history()) {
+      const k = h.title.trim();
+      if (h.poster && !map[k]) map[k] = h.poster;
+    }
+    for (const d of discoverItems()) {
+      const k = d.title.trim();
+      if (d.poster && !map[k]) map[k] = d.poster;
+    }
+    return map;
+  });
+
+  const collections = computed(() =>
+    groupDownloadCollections(downloads(), fallbackPosters()),
+  );
+
+  const collectionMap = computed(() => {
+    const map = new Map<string, DownloadCollection>();
+    for (const col of collections()) map.set(col.key, col);
+    return map;
+  });
+
+  const collectionOrder = computed(() => {
+    const ord = new Map<string, number>();
+    collections().forEach((col, i) => ord.set(col.key, i + 1));
+    return ord;
+  });
+
+  const filteredKeys = computed(() => {
+    const f = activeFilter();
+    return collections()
+      .filter((col) => {
+        if (f === "active") return col.downloadingCount > 0 || col.pausedCount > 0 || col.failedCount > 0;
+        if (f === "completed") return col.completedCount === col.tasks.length && col.tasks.length > 0;
+        return true;
+      })
+      .map((col) => col.key);
+  });
+
+  const taskById = computed(() => {
+    const map = new Map<string, DownloadTask>();
+    for (const t of downloads()) map.set(t.id, t);
+    return map;
+  });
+
+  const openedCollection = computed(() => {
+    const k = openedCollectionKey();
+    return k ? collectionMap().get(k) ?? null : null;
+  });
+
+  const modalTaskIds = computed(() => openedCollection()?.tasks.map((t) => t.id) ?? []);
+
+  // Auto-close booklet modal if all its episodes were deleted.
+  effect(() => {
+    const k = openedCollectionKey();
+    if (k && !collectionMap().has(k)) {
+      openedCollectionKey.set(null);
+    }
+  });
+
+  const completedTotal = () => downloads().filter((d) => d.status === "completed").length;
 
   return (
     <Scroll class="flex-1 w-full" style={pageMotion.style}>
-      <View class="mx-auto w-full max-w-6xl gap-6 px-8 pb-12 pt-24">
+      <View class="mx-auto w-full max-w-[1400px] gap-6 px-8 pb-12 pt-24">
+        {/* Masthead */}
         <View class="flex-row flex-wrap items-center justify-between gap-4">
-          <View class="flex-row items-center gap-3">
+          <View class="flex-row flex-wrap items-center gap-3">
             <Text class="text-xl font-bold tracking-tight text-foreground">离线缓存</Text>
-            <Badge label={`已完成 ${completedCount()} / ${downloads().length}`} />
+            <Badge label={`杂志合集 · ${collections().length} 部 · ${completedTotal()}/${downloads().length} 集就绪`} />
           </View>
-          <View class="flex-row items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5">
-            <Icon name="folderOpen" size={13} color="muted-foreground" />
-            <Text class="line-clamp-1 max-w-md font-mono text-xs text-muted-foreground">
-              {getDownloadsRootDir()}
-            </Text>
+
+          <View class="flex-row flex-wrap items-center gap-3">
+            <Tabs variant="pill" accessibilityLabel="合集筛选">
+              <Tab selected={activeFilter() === "all"} onPress={() => activeFilter.set("all")}>
+                全部合集
+              </Tab>
+              <Tab selected={activeFilter() === "active"} onPress={() => activeFilter.set("active")}>
+                缓存中
+              </Tab>
+              <Tab selected={activeFilter() === "completed"} onPress={() => activeFilter.set("completed")}>
+                已完结
+              </Tab>
+            </Tabs>
+
+            <View class="flex-row items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5">
+              <Icon name="folderOpen" size={13} color="muted-foreground" />
+              <Text class="line-clamp-1 max-w-xs font-mono text-xs text-muted-foreground">
+                {getDownloadsRootDir()}
+              </Text>
+            </View>
           </View>
         </View>
 
         <If
-          when={downloads().length > 0}
+          when={filteredKeys().length > 0}
           else={
             <Empty
-              icon="download"
-              title="缓存队列为空"
-              description="在影片详情弹窗或播放器右侧选集面板点击“离线缓存”，即可后台分段下载并合并为本地可播文件。"
-              actionLabel="去查找影片"
-              onAction={() => navigate("search")}
+              icon="bookOpen"
+              title={downloads().length === 0 ? "离线典藏册为空" : "当前筛选下暂无合集"}
+              description={
+                downloads().length === 0
+                  ? "在影片详情弹窗或播放器右侧选集面板点击“离线缓存”，同一部剧集会自动归档为杂志合集。"
+                  : "尝试切换上方筛选标签查看其余离线剧集。"
+              }
+              actionLabel={downloads().length === 0 ? "去查找影片" : undefined}
+              onAction={downloads().length === 0 ? () => navigate("search") : undefined}
             />
           }
         >
-          {/* Keyed <Each> keeps each row's Surface & GPU glass shader mounted across progress ticks (zero flicker). */}
-          <View class="gap-3">
-            <Each of={downloads()} key={(t) => t.id}>
-              {(task) => {
-                const statusText = () => {
-                  const t = task();
-                  return t.status === "completed"
-                    ? "已完成 · 本地可播"
-                    : t.status === "downloading"
-                      ? t.totalSegments > 0
-                        ? `下载中 ${t.progress}% (${formatBytes(t.speedBytesPerSec)}/s · ${t.completedSegments}/${t.totalSegments})`
-                        : "正在解析分片线路..."
-                      : t.status === "paused"
-                        ? `已暂停 (${t.progress}%)`
-                        : t.status === "failed"
-                          ? `失败：${t.error ?? "网络错误"}`
-                          : "排队中";
+          {/* Keyed by show title so GPU Liquid Glass shaders stay mounted without flicker during 250ms download ticks. */}
+          <View
+            testID="downloads-booklet-grid"
+            class="grid w-full gap-5"
+            style={{ gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))" }}
+          >
+            <Each of={filteredKeys()} key={(k) => k}>
+              {(keyAccessor) => {
+                const col = () => collectionMap().get(keyAccessor());
+                const issueNo = () => collectionOrder().get(keyAccessor()) ?? 1;
+                const previewIds = computed(() => (col()?.tasks ?? []).slice(0, 3).map((t) => t.id));
+                const firstCompleted = () =>
+                  col()?.tasks.find((t) => t.status === "completed" && Boolean(t.localPath));
+                const isDownloading = () => (col()?.downloadingCount ?? 0) > 0;
+                const hasFailed = () => (col()?.failedCount ?? 0) > 0;
+                const allCompleted = () => {
+                  const c = col();
+                  return Boolean(c && c.tasks.length > 0 && c.completedCount === c.tasks.length);
+                };
+
+                const badgeVariant = () =>
+                  allCompleted()
+                    ? ("success" as const)
+                    : isDownloading()
+                      ? ("primary" as const)
+                      : hasFailed()
+                        ? ("destructive" as const)
+                        : ("neutral" as const);
+
+                const badgeLabel = () => {
+                  const c = col();
+                  if (!c) return "";
+                  if (allCompleted()) return "整册完结";
+                  if (c.downloadingCount > 0) return `缓存中 ${c.aggregateProgress}%`;
+                  if (c.failedCount > 0) return `${c.failedCount} 集异常`;
+                  return "已暂停";
+                };
+
+                const footerLine = () => {
+                  const c = col();
+                  if (!c) return "";
+                  if (c.downloadingCount > 0) {
+                    return `${formatBytes(c.activeSpeed)}/s · ${c.completedCount}/${c.tasks.length} 集已完成`;
+                  }
+                  if (allCompleted()) {
+                    return `共 ${c.tasks.length} 集 · 已就绪可离线连播`;
+                  }
+                  return `已缓存 ${c.completedCount}/${c.tasks.length} 集`;
                 };
 
                 return (
-                  <Surface class="gap-3">
-                    <View class="flex-row items-center justify-between gap-4">
-                      <View class="flex-1 gap-1">
-                        <View class="flex-row items-center gap-2">
-                          <Text class="text-sm font-semibold text-foreground">
-                            {`${task().title} · ${task().episodeTitle}`}
-                          </Text>
-                          <Badge
-                            variant={
-                              task().status === "completed"
-                                ? "success"
-                                : task().status === "failed"
-                                  ? "destructive"
-                                  : "neutral"
-                            }
-                            label={task().sourceName}
-                          />
+                  <View testID={`download-booklet-${keyAccessor()}`} class="relative w-full min-w-0 pb-2 pr-2">
+                    {/* Layered paper-edge silhouettes creating a printed magazine-issue stack */}
+                    <View class="absolute bottom-0 left-2 right-0 top-2 rounded-(--radius-lg) border border-border/55 bg-card/35" />
+                    <View class="absolute bottom-1 left-1 right-1 top-1 rounded-(--radius-lg) border border-border/80 bg-card/65" />
+
+                    <Surface class="relative overflow-hidden border border-border p-0">
+                      <BaseButton
+                        testID={`download-booklet-open-${keyAccessor()}`}
+                        accessibilityLabel={`打开离线合集 ${keyAccessor()}`}
+                        onPress={() => openedCollectionKey.set(keyAccessor())}
+                        class={`w-full text-left ${MOTION_CLASS.controlPress}`}
+                      >
+                        <View class="flex-row items-stretch">
+                          {/* Left Magazine Portrait Cover + Issue Spine */}
+                          <View class="relative h-48 w-32 shrink-0 border-r border-border/80 bg-muted">
+                            <PosterImage
+                              src={col()?.poster}
+                              title={col()?.title ?? keyAccessor()}
+                              class="size-full"
+                            />
+                            <View class="absolute inset-x-0 bottom-0 bg-stage/80 px-2.5 py-1.5">
+                              <Text class="font-mono text-xs font-semibold tracking-wider text-stage-foreground">
+                                {`VOL.${String(issueNo()).padStart(2, "0")} · ${col()?.tasks.length ?? 0} 集`}
+                              </Text>
+                            </View>
+                          </View>
+
+                          {/* Right Editorial Index Column */}
+                          <View class="flex-1 justify-between gap-2 p-4">
+                            <View class="gap-1.5">
+                              <View class="flex-row items-center justify-between gap-2">
+                                <Text class="min-w-0 flex-1 line-clamp-1 font-mono text-xs tracking-wider text-muted-foreground">
+                                  {`ISSUE ${String(issueNo()).padStart(2, "0")} · ${(col()?.sourceNames ?? []).slice(0, 2).join(" / ")}`}
+                                </Text>
+                                <Badge variant={badgeVariant()} label={badgeLabel()} />
+                              </View>
+
+                              <Text class="line-clamp-1 text-base font-bold tracking-tight text-foreground">
+                                {col()?.title ?? keyAccessor()}
+                              </Text>
+
+                              <Text class="font-mono text-xs text-muted-foreground">
+                                {`${formatBytes(col()?.totalBytes ?? 0)} · 已就绪 ${col()?.completedCount ?? 0} / ${col()?.tasks.length ?? 0} 集`}
+                              </Text>
+                            </View>
+
+                            {/* Table-of-contents preview */}
+                            <View class="gap-1 border-t border-border/60 pt-2">
+                              <Each of={previewIds()} key={(id) => id}>
+                                {(epId) => {
+                                  const ep = () => taskById().get(epId());
+                                  const statusMeta = () => {
+                                    const t = ep();
+                                    if (!t) return "";
+                                    if (t.status === "completed") return formatBytes(t.bytesDownloaded);
+                                    if (t.status === "downloading") return `${t.progress}%`;
+                                    if (t.status === "paused") return "暂停";
+                                    if (t.status === "failed") return "失败";
+                                    return "排队";
+                                  };
+                                  return (
+                                    <View class="flex-row items-center justify-between gap-2">
+                                      <Text class="min-w-0 flex-1 line-clamp-1 text-xs text-foreground/85">
+                                        {`${String((ep()?.episodeIndex ?? 0) + 1).padStart(2, "0")}. ${ep()?.episodeTitle ?? ""}`}
+                                      </Text>
+                                      <Text class="shrink-0 font-mono text-xs text-muted-foreground">
+                                        {statusMeta()}
+                                      </Text>
+                                    </View>
+                                  );
+                                }}
+                              </Each>
+                              <If when={(col()?.tasks.length ?? 0) > 3}>
+                                <Text class="font-mono text-xs text-muted-foreground">
+                                  {`+ 其余 ${(col()?.tasks.length ?? 0) - 3} 集 · 点击展开目录`}
+                                </Text>
+                              </If>
+                            </View>
+                          </View>
                         </View>
-                        <Text class="text-xs text-muted-foreground">{statusText()}</Text>
-                      </View>
+                      </BaseButton>
 
-                      <View class="flex-row items-center gap-2">
-                        <Text class="font-mono text-xs text-muted-foreground">
-                          {formatBytes(task().bytesDownloaded)}
+                      <If when={!allCompleted()}>
+                        <View class="px-4 pb-1.5">
+                          <ProgressBar value={col()?.aggregateProgress ?? 0} heightClass="h-1" />
+                        </View>
+                      </If>
+
+                      {/* Bottom editorial action bar */}
+                      <View class="flex-row items-center justify-between gap-2 border-t border-border/60 bg-muted/20 px-4 py-2.5">
+                        <Text class="min-w-0 flex-1 line-clamp-1 text-xs text-muted-foreground">
+                          {footerLine()}
                         </Text>
-
-                        <If when={task().status === "downloading"}>
+                        <View class="shrink-0 flex-row items-center gap-1.5">
+                          <If when={firstCompleted()}>
+                            {(first) => (
+                              <Button
+                                size="xs"
+                                pill
+                                variant="primary"
+                                icon="play"
+                                testID={`download-booklet-play-${keyAccessor()}`}
+                                onPress={() => playLocalDownload(first())}
+                              >
+                                连播
+                              </Button>
+                            )}
+                          </If>
                           <Button
                             size="xs"
                             pill
                             variant="outline"
-                            onPress={() => pauseDownload(task().id)}
+                            icon="bookOpen"
+                            onPress={() => openedCollectionKey.set(keyAccessor())}
                           >
-                            暂停
+                            {`目录 (${col()?.tasks.length ?? 0})`}
                           </Button>
-                        </If>
-
-                        <If when={task().status === "paused" || task().status === "failed"}>
-                          <Button
-                            size="xs"
-                            pill
-                            variant="outline"
-                            onPress={() => resumeDownload(task().id)}
-                          >
-                            继续
-                          </Button>
-                        </If>
-
-                        <If when={task().status === "completed"}>
-                          <Button
-                            size="xs"
-                            pill
-                            variant="primary"
-                            icon="play"
-                            onPress={() => playLocalDownload(task())}
-                          >
-                            本地播放
-                          </Button>
-                        </If>
-
-                        <Button
-                          size="xs"
-                          pill
-                          variant="ghost"
-                          icon="trash"
-                          onPress={() => void deleteDownload(task().id)}
-                        >
-                          删除
-                        </Button>
+                        </View>
                       </View>
-                    </View>
-
-                    <ProgressBar value={task().progress} heightClass="h-1.5" />
-                  </Surface>
+                    </Surface>
+                  </View>
                 );
               }}
             </Each>
           </View>
         </If>
       </View>
+
+      {/* Opened Magazine Booklet Spread Modal */}
+      <Dialog
+        open={Boolean(openedCollection())}
+        onClose={() => openedCollectionKey.set(null)}
+        widthClass="w-[700px]"
+        testID="download-booklet-dialog"
+        title={openedCollection()?.title ?? "离线合集"}
+        subtitle={
+          openedCollection()
+            ? `OFFLINE ISSUE · 共 ${openedCollection()!.tasks.length} 集 · 已占用 ${formatBytes(openedCollection()!.totalBytes)}`
+            : undefined
+        }
+      >
+        <If when={openedCollection()}>
+          {(col) => {
+            const firstDone = () =>
+              col().tasks.find((t) => t.status === "completed" && Boolean(t.localPath));
+            const resumable = () =>
+              col().tasks.filter((t) => t.status === "paused" || t.status === "failed");
+            const activeTasks = () =>
+              col().tasks.filter((t) => t.status === "downloading" || t.status === "queued");
+
+            return (
+              <View class="gap-4">
+                {/* Editorial Masthead inside Modal */}
+                <View class="flex-row gap-4 rounded-(--radius-lg) border border-border bg-card/50 p-3.5">
+                  <PosterImage
+                    src={col().poster}
+                    title={col().title}
+                    class="h-32 w-24 shrink-0 rounded-(--radius) border border-border"
+                  />
+                  <View class="flex-1 justify-between gap-2">
+                    <View class="gap-1.5">
+                      <View class="flex-row flex-wrap items-center gap-1.5">
+                        <Badge variant="primary" label={`已缓存 ${col().completedCount} / ${col().tasks.length} 集`} />
+                        <Badge label={formatBytes(col().totalBytes)} />
+                        {col().sourceNames.map((s) => (
+                          <Badge label={s} />
+                        ))}
+                      </View>
+                      <Text class="text-xs text-muted-foreground">
+                        已完成的剧集已合并写入本地索引目录，播放时支持在播放器右侧选集栏直接无缝连播下一集。
+                      </Text>
+                    </View>
+
+                    <View class="flex-row flex-wrap items-center gap-2">
+                      <If when={firstDone()}>
+                        {(first) => (
+                          <Button
+                            size="sm"
+                            pill
+                            variant="primary"
+                            icon="play"
+                            onPress={() => {
+                              openedCollectionKey.set(null);
+                              playLocalDownload(first());
+                            }}
+                          >
+                            连播已缓存剧集
+                          </Button>
+                        )}
+                      </If>
+                      <If when={resumable().length > 0}>
+                        <Button
+                          size="sm"
+                          pill
+                          variant="outline"
+                          icon="refresh"
+                          onPress={() => {
+                            for (const t of resumable()) resumeDownload(t.id);
+                          }}
+                        >
+                          {`续传 (${resumable().length})`}
+                        </Button>
+                      </If>
+                      <If when={activeTasks().length > 0}>
+                        <Button
+                          size="sm"
+                          pill
+                          variant="outline"
+                          icon="pause"
+                          onPress={() => {
+                            for (const t of activeTasks()) pauseDownload(t.id);
+                          }}
+                        >
+                          全部暂停
+                        </Button>
+                      </If>
+                      <Button
+                        size="sm"
+                        pill
+                        variant="ghost"
+                        icon="trash"
+                        onPress={() => {
+                          const targetKey = col().key;
+                          void confirmAction({
+                            title: `删除整册《${col().title}》`,
+                            description: `将移除该合集下的全部 ${col().tasks.length} 集离线缓存文件，此操作不可撤销。`,
+                            confirmLabel: "删除合集",
+                            destructive: true,
+                          }).then((ok) => {
+                            if (ok) {
+                              openedCollectionKey.set(null);
+                              void deleteDownloadCollection(targetKey);
+                            }
+                          });
+                        }}
+                      >
+                        删除合集
+                      </Button>
+                    </View>
+                  </View>
+                </View>
+
+                <Separator />
+
+                {/* Keyed Episode Directory List (zero flicker while downloading) */}
+                <Scroll class="max-h-72">
+                  <View class="gap-2.5 pr-1">
+                    <Each of={modalTaskIds()} key={(id) => id}>
+                      {(idAccessor) => {
+                        const t = () => taskById().get(idAccessor());
+                        const statusLine = () => {
+                          const item = t();
+                          if (!item) return "";
+                          if (item.status === "completed") return "已完成 · 本地可播";
+                          if (item.status === "downloading") {
+                            return item.totalSegments > 0
+                              ? `下载中 ${item.progress}% (${formatBytes(item.speedBytesPerSec)}/s · ${item.completedSegments}/${item.totalSegments})`
+                              : "正在解析分片线路...";
+                          }
+                          if (item.status === "paused") return `已暂停 (${item.progress}%)`;
+                          if (item.status === "failed") return `失败：${item.error ?? "网络错误"}`;
+                          return "排队中";
+                        };
+
+                        return (
+                          <View class="gap-2 rounded-(--radius) border border-border bg-card/70 px-3.5 py-2.5">
+                            <View class="flex-row items-center justify-between gap-3">
+                              <View class="min-w-0 flex-1 gap-0.5">
+                                <View class="flex-row items-center gap-2">
+                                  <Text class="font-mono text-xs font-semibold text-muted-foreground">
+                                    {String((t()?.episodeIndex ?? 0) + 1).padStart(2, "0")}
+                                  </Text>
+                                  <Text class="line-clamp-1 text-sm font-semibold text-foreground">
+                                    {t()?.episodeTitle ?? ""}
+                                  </Text>
+                                  <Badge
+                                    variant={
+                                      t()?.status === "completed"
+                                        ? "success"
+                                        : t()?.status === "failed"
+                                          ? "destructive"
+                                          : "neutral"
+                                    }
+                                    label={t()?.sourceName ?? ""}
+                                  />
+                                </View>
+                                <Text class="line-clamp-1 text-xs text-muted-foreground">
+                                  {statusLine()}
+                                </Text>
+                              </View>
+
+                              <View class="shrink-0 flex-row items-center gap-1.5">
+                                <Text class="font-mono text-xs text-muted-foreground">
+                                  {formatBytes(t()?.bytesDownloaded ?? 0)}
+                                </Text>
+
+                                <If when={t()?.status === "downloading"}>
+                                  <Button
+                                    size="xs"
+                                    pill
+                                    variant="outline"
+                                    onPress={() => pauseDownload(idAccessor())}
+                                  >
+                                    暂停
+                                  </Button>
+                                </If>
+
+                                <If when={t()?.status === "paused" || t()?.status === "failed"}>
+                                  <Button
+                                    size="xs"
+                                    pill
+                                    variant="outline"
+                                    onPress={() => resumeDownload(idAccessor())}
+                                  >
+                                    继续
+                                  </Button>
+                                </If>
+
+                                <If when={t()?.status === "completed"}>
+                                  <Button
+                                    size="xs"
+                                    pill
+                                    variant="primary"
+                                    icon="play"
+                                    testID={`download-episode-play-${idAccessor()}`}
+                                    onPress={() => {
+                                      const cur = t();
+                                      if (cur) {
+                                        openedCollectionKey.set(null);
+                                        playLocalDownload(cur);
+                                      }
+                                    }}
+                                  >
+                                    播放
+                                  </Button>
+                                </If>
+
+                                <Button
+                                  size="xs"
+                                  pill
+                                  variant="ghost"
+                                  icon="trash"
+                                  onPress={() => void deleteDownload(idAccessor())}
+                                >
+                                  删除
+                                </Button>
+                              </View>
+                            </View>
+
+                            <If when={t()?.status !== "completed"}>
+                              <ProgressBar value={t()?.progress ?? 0} heightClass="h-1" />
+                            </If>
+                          </View>
+                        );
+                      }}
+                    </Each>
+                  </View>
+                </Scroll>
+              </View>
+            );
+          }}
+        </If>
+      </Dialog>
     </Scroll>
   );
 }
