@@ -6,8 +6,10 @@ import { settings, updateSettings } from "../store";
 import { showToast } from "../ui";
 
 export const GITHUB_REPO = "KzqKzq/x-TV";
+export const PROJECT_HOMEPAGE = `https://github.com/${GITHUB_REPO}`;
+export const UPSTREAM_HOMEPAGE = "https://github.com/LibreSpark/LibreTV";
 export const GITHUB_RELEASES_API = `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=8`;
-export const GITHUB_RELEASES_PAGE = `https://github.com/${GITHUB_REPO}/releases`;
+export const GITHUB_RELEASES_PAGE = `${PROJECT_HOMEPAGE}/releases`;
 
 export interface AvailableAppUpdate {
   version: string;
@@ -33,6 +35,8 @@ export const updateTotalBytes = signal(0);
 export const updateReadyToInstall = signal(false);
 export const updateSavedFilePath = signal<string | null>(null);
 export const updateError = signal<string | null>(null);
+export const lastUpdateCheckedAt = signal<number | null>(null);
+export const lastUpdateStatusText = signal<string | null>(null);
 
 interface ParsedSemver {
   major: number;
@@ -206,14 +210,18 @@ export async function checkForAppUpdates(options: { quiet?: boolean } = {}): Pro
       found = parseGithubReleaseUpdate(raw, current);
     }
 
+    lastUpdateCheckedAt.set(Date.now());
     if (!found) {
+      lastUpdateStatusText.set(`当前已是最新版本 (v${current})`);
       if (!quiet) {
         showToast(`当前已是最新版本 (v${current})`, { tone: "success" });
       }
       return null;
     }
 
+    lastUpdateStatusText.set(`发现新版本 ${found.tagName}`);
     if (quiet && settings().skippedUpdateVersion === found.version) {
+      lastUpdateStatusText.set(`已跳过更新 ${found.tagName}`);
       return null;
     }
 
@@ -227,6 +235,8 @@ export async function checkForAppUpdates(options: { quiet?: boolean } = {}): Pro
     return found;
   } catch (err) {
     const msg = err instanceof Error ? err.message : "检查更新失败";
+    lastUpdateCheckedAt.set(Date.now());
+    lastUpdateStatusText.set(`上次检查失败：${msg}`);
     if (!quiet) {
       showToast(`检查更新失败：${msg}`, { tone: "error" });
     }
@@ -327,6 +337,14 @@ export async function openUpdateReleasePage(): Promise<void> {
   await openUrl(url);
 }
 
+export async function openProjectHomepage(): Promise<void> {
+  await openUrl(PROJECT_HOMEPAGE);
+}
+
+export async function openUpstreamHomepage(): Promise<void> {
+  await openUrl(UPSTREAM_HOMEPAGE);
+}
+
 /** Deterministic reset for headless tests. */
 export function resetUpdaterForTest(): void {
   availableUpdate.set(null);
@@ -339,4 +357,6 @@ export function resetUpdaterForTest(): void {
   updateReadyToInstall.set(false);
   updateSavedFilePath.set(null);
   updateError.set(null);
+  lastUpdateCheckedAt.set(null);
+  lastUpdateStatusText.set(null);
 }

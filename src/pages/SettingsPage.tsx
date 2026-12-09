@@ -1,4 +1,4 @@
-import { Scroll, Text, View, effect, signal } from "nsh";
+import { Clipboard, Scroll, Text, View, effect, signal } from "nsh";
 import {
   addCustomVodSource,
   exportUserBackupJson,
@@ -19,9 +19,15 @@ import {
 } from "../store";
 import { testLibreTvServer } from "../services/serverSync";
 import {
+  PROJECT_HOMEPAGE,
+  UPSTREAM_HOMEPAGE,
   checkForAppUpdates,
   getAppVersion,
+  lastUpdateCheckedAt,
+  lastUpdateStatusText,
+  openProjectHomepage,
   openUpdateReleasePage,
+  openUpstreamHomepage,
   updateChecking,
 } from "../services/updater";
 import { createPageMotion } from "../motion";
@@ -136,40 +142,6 @@ export function SettingsPage() {
               onChange={(checked) => updateSettings({ autoSwitchFastestSource: checked })}
             />
 
-            <Switch
-              checked={settings().autoCheckUpdates !== false}
-              label="启动时自动检查版本更新"
-              onChange={(checked) => updateSettings({ autoCheckUpdates: checked })}
-            />
-
-            <View class="flex-row items-center justify-between gap-2 pt-1">
-              <Text class="font-mono text-xs text-muted-foreground">
-                {`当前版本 v${getAppVersion().version} · NSH ${getAppVersion().nshVersion}`}
-              </Text>
-              <View class="flex-row items-center gap-1.5">
-                <Button
-                  size="xs"
-                  pill
-                  variant="ghost"
-                  icon="externalLink"
-                  onPress={() => void openUpdateReleasePage()}
-                >
-                  发布页
-                </Button>
-                <Button
-                  size="xs"
-                  pill
-                  variant="outline"
-                  icon="refresh"
-                  loading={updateChecking()}
-                  testID="settings-check-update-btn"
-                  onPress={() => void checkForAppUpdates({ quiet: false })}
-                >
-                  检查更新
-                </Button>
-              </View>
-            </View>
-
             <View class="gap-1.5 pt-1">
               <Text class="text-xs text-muted-foreground">出网 HTTP / SOCKS5 代理（可选）</Text>
               <Input
@@ -235,6 +207,150 @@ export function SettingsPage() {
             </View>
           </Surface>
         </View>
+
+        {/* Version Details, Auto-Update Policy & Open Source Links */}
+        <Surface>
+          <View testID="settings-about-card" class="gap-4">
+          <View class="flex-row flex-wrap items-center justify-between gap-2">
+            <View class="flex-row items-center gap-2">
+              <Text class="text-sm font-semibold text-foreground">软件版本、自动更新与项目信息</Text>
+              <Badge label={`v${getAppVersion().version} (Build ${getAppVersion().build})`} />
+              <Badge variant="warning" label="测试版" />
+            </View>
+            <Text class="font-mono text-xs text-muted-foreground">
+              {`NSH ${getAppVersion().nshVersion} · Windows x86_64`}
+            </Text>
+          </View>
+
+          <View class="rounded-(--radius) border border-border bg-background p-3.5 gap-1.5">
+            <Text class="text-xs font-semibold text-foreground">版本说明与使用声明</Text>
+            <Text class="text-xs leading-relaxed text-muted-foreground">
+              LibreTV Desktop（x-TV）基于 NSH 原生桌面框架构建，内置本地 Rust 流媒体回环代理、HLS 广告分片过滤及离线杂志合集缓存。当前为测试版本，部分在线源与播放器功能仍在持续验证与完善中，仅限技术研究与学习交流使用；目前主要支持 Windows 桌面端，未来计划支持 macOS。
+            </Text>
+            <Text class="font-mono text-xs text-muted-foreground">
+              {`应用标识：org.librespark.libretv.desktop · 运行模式：${getAppVersion().development ? "开发调试" : "正式发行"}`}
+            </Text>
+          </View>
+
+          <View class="rounded-(--radius) border border-border bg-background p-3.5 gap-3">
+            <View class="flex-row flex-wrap items-center justify-between gap-2">
+              <View class="gap-0.5">
+                <Text class="text-xs font-semibold text-foreground">版本更新与自动弹窗策略</Text>
+                <Text class="text-xs text-muted-foreground">
+                  启动 1.5 秒后静默比对 GitHub Releases 与 latest.json 清单，检测到高于当前版本的发行包时将在软件内自动弹出更新提示窗，支持直连下载、应用内增量更新或跳过当前版本。
+                </Text>
+              </View>
+            </View>
+
+            <Switch
+              checked={settings().autoCheckUpdates !== false}
+              label="启动时自动检查版本更新（检测到新版本软件内自动弹窗）"
+              onChange={(checked) => updateSettings({ autoCheckUpdates: checked })}
+            />
+
+            <View class="flex-row flex-wrap items-center justify-between gap-2 pt-1">
+              <View class="gap-0.5">
+                <Text class="text-xs text-muted-foreground">
+                  {lastUpdateStatusText()
+                    ? `${lastUpdateStatusText()}${lastUpdateCheckedAt() ? ` · 检查时间 ${new Date(lastUpdateCheckedAt()!).toLocaleTimeString()}` : ""}`
+                    : `当前版本 v${getAppVersion().version} · 尚未执行本轮检查`}
+                </Text>
+                <If when={Boolean(settings().skippedUpdateVersion)}>
+                  <Text class="font-mono text-xs text-muted-foreground">
+                    {`已自动忽略自动弹窗版本：v${settings().skippedUpdateVersion}`}
+                  </Text>
+                </If>
+              </View>
+
+              <View class="flex-row flex-wrap items-center gap-2">
+                <If when={Boolean(settings().skippedUpdateVersion)}>
+                  <Button
+                    size="xs"
+                    pill
+                    variant="ghost"
+                    onPress={() => {
+                      updateSettings({ skippedUpdateVersion: undefined });
+                      showToast("已清除已跳过的版本记录", { tone: "success" });
+                    }}
+                  >
+                    清除跳过记录
+                  </Button>
+                </If>
+                <Button
+                  size="sm"
+                  pill
+                  variant="ghost"
+                  icon="externalLink"
+                  onPress={() => void openUpdateReleasePage()}
+                >
+                  查看 Releases
+                </Button>
+                <Button
+                  size="sm"
+                  pill
+                  variant="outline"
+                  icon="refresh"
+                  loading={updateChecking()}
+                  testID="settings-check-update-btn"
+                  onPress={() => void checkForAppUpdates({ quiet: false })}
+                >
+                  立即检查更新
+                </Button>
+              </View>
+            </View>
+          </View>
+
+          <View class="rounded-(--radius) border border-border bg-background p-3.5 gap-2.5">
+            <Text class="text-xs font-semibold text-foreground">开源项目地址与上游致谢</Text>
+            <View class="flex-row flex-wrap items-center justify-between gap-2">
+              <View class="gap-0.5">
+                <Text class="text-xs text-muted-foreground">本项目仓库（x-TV Windows 客户端）</Text>
+                <Text class="font-mono text-xs text-foreground">{PROJECT_HOMEPAGE}</Text>
+              </View>
+              <View class="flex-row items-center gap-2">
+                <Button
+                  size="xs"
+                  pill
+                  variant="ghost"
+                  icon="copy"
+                  onPress={async () => {
+                    await Clipboard.writeText(PROJECT_HOMEPAGE);
+                    showToast("已复制项目仓库地址", { tone: "success" });
+                  }}
+                >
+                  复制地址
+                </Button>
+                <Button
+                  size="xs"
+                  pill
+                  variant="outline"
+                  icon="externalLink"
+                  testID="settings-open-repo-btn"
+                  onPress={() => void openProjectHomepage()}
+                >
+                  打开项目仓库
+                </Button>
+              </View>
+            </View>
+
+            <View class="flex-row flex-wrap items-center justify-between gap-2 pt-1">
+              <View class="gap-0.5">
+                <Text class="text-xs text-muted-foreground">上游参考项目（LibreSpark/LibreTV）</Text>
+                <Text class="font-mono text-xs text-foreground">{UPSTREAM_HOMEPAGE}</Text>
+              </View>
+              <Button
+                size="xs"
+                pill
+                variant="ghost"
+                icon="externalLink"
+                onPress={() => void openUpstreamHomepage()}
+              >
+                访问上游仓库
+              </Button>
+            </View>
+          </View>
+          </View>
+        </Surface>
 
         {/* Subscription Import (LibreTV / TVBox / Catalog) */}
         <Surface class="gap-3.5">

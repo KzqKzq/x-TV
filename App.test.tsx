@@ -506,6 +506,12 @@ test("in-app updater compares semver, auto-pops modal on startup, supports skip 
 
   // Manual check in Settings re-opens the update popup even if version was skipped
   await app.press("id:nav-tab-settings");
+  await app.waitFor("id:settings-about-card");
+  expect(app.texts()).toContain("软件版本、自动更新与项目信息");
+  expect(app.texts()).toContain("v0.1.0 (Build 1)");
+  expect(app.texts()).toContain("版本更新与自动弹窗策略");
+  expect(app.texts()).toContain("https://github.com/KzqKzq/x-TV");
+  expect(app.texts()).toContain("https://github.com/LibreSpark/LibreTV");
   await app.waitFor("id:settings-check-update-btn");
   await app.press("id:settings-check-update-btn");
   await app.waitFor("id:update-modal");
