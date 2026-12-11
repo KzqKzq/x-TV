@@ -1,4 +1,4 @@
-import { Shader, View, colorScheme, shadersAvailable } from "nsh";
+import { Shader, View, colorScheme, reduceMotion, shadersAvailable } from "nsh";
 import { glassStyle, type GlassStrength } from "./glass";
 
 /**
@@ -62,24 +62,25 @@ fn shade(uv: vec2f) -> vec4f {
   // Keep refractive rim thin and proportional so pills stay flat and clean in the center
   let w = max(min(uniforms.maxBevel, minHalf * 0.32), 2.5);
   let t = clamp(1.0 - depth / w, 0.0, 1.0);
-  let edge = t * t;
+  // Reference material: bend concentrated in the bevel, with a still, readable center.
+  let edge = pow(t, 4.0);
 
   // Subtle glass lens pull strictly along the outer edge, clamped inside backdrop bounds
   let pull = n * (edge * min(uniforms.refractPx, minHalf * 0.25));
-  let uvR = clamp(uv - pull * 0.90 / size, vec2f(0.002), vec2f(0.998));
+  let uvR = clamp(uv - pull * 0.98 / size, vec2f(0.002), vec2f(0.998));
   let uvG = clamp(uv - pull / size, vec2f(0.002), vec2f(0.998));
-  let uvB = clamp(uv - pull * 1.10 / size, vec2f(0.002), vec2f(0.998));
+  let uvB = clamp(uv - pull * 1.02 / size, vec2f(0.002), vec2f(0.998));
 
   let bo = vec2f(uniforms.blur) / size;
   var col = vec3f(blur9(uvR, bo).r, blur9(uvG, bo).g, blur9(uvB, bo).b);
 
   // Mild vibrancy boost like iOS/macOS glass vibrancy
   let lum = dot(col, vec3f(0.299, 0.587, 0.114));
-  col = mix(vec3f(lum), col, 1.18);
+  col = mix(vec3f(lum), col, 1.5);
 
   // Uniform airy glass body (no muddy dark rim halo)
   if (uniforms.dark > 0.5) {
-    col = mix(col, vec3f(0.11, 0.11, 0.13), uniforms.tint);
+    col = mix(col, vec3f(0.157, 0.157, 0.157), uniforms.tint);
   } else {
     col = mix(col, vec3f(0.99, 0.99, 1.0), uniforms.tint);
   }
@@ -88,7 +89,7 @@ fn shade(uv: vec2f) -> vec4f {
   let light = normalize(vec2f(-0.45, -0.89));
   let facing = dot(n, light);
   let hairline = smoothstep(1.35, 0.0, depth);
-  let rimSpec = hairline * (0.45 + 0.55 * max(facing, 0.0));
+  let rimSpec = hairline * (0.24 + 0.56 * max(facing, 0.0) + 0.20 * max(-facing, 0.0));
   let topGloss = (1.0 - uv.y) * (1.0 - uv.y) * 0.05;
 
   var outc = col;
@@ -104,9 +105,9 @@ fn shade(uv: vec2f) -> vec4f {
 `;
 
 const PRESET: Record<GlassStrength, { tint: number; blur: number; refractPx: number; maxBevel: number }> = {
-  regular: { tint: 0.64, blur: 8, refractPx: 4.5, maxBevel: 5.5 },
-  strong: { tint: 0.86, blur: 16, refractPx: 6.0, maxBevel: 9.0 },
-  clear: { tint: 0.42, blur: 5, refractPx: 5.5, maxBevel: 6.0 },
+  regular: { tint: 0.60, blur: 4, refractPx: 8, maxBevel: 7 },
+  strong: { tint: 0.78, blur: 6, refractPx: 12, maxBevel: 10 },
+  clear: { tint: 0.32, blur: 3, refractPx: 8, maxBevel: 6 },
 };
 
 /**
@@ -127,7 +128,7 @@ export function LiquidGlassBackdrop(props: {
 
   return (
     <If
-      when={shadersAvailable()}
+      when={shadersAvailable() && !reduceMotion()}
       else={
         <View
           class="absolute inset-0"

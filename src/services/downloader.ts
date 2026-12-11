@@ -1,4 +1,4 @@
-import { exists, mkdir, readdir, rmdir, stat, unlink, writeFile } from "fs/promises";
+import { exists, mkdir, readFile, readdir, rename, rmdir, stat, unlink, writeFile } from "fs/promises";
 import path from "path";
 import type { DownloadTask } from "../types";
 import {
@@ -8,7 +8,8 @@ import {
   stripAdsNative,
 } from "./nativeBridge";
 
-const activeAbort = new Map<string, AbortController>();
+import { planOfflineHls } from "./offlineHls";
+const activeRuns = new Map<string, { controller: AbortController; done: Promise<void> }>();
 /** NSH `fs.writeFile` enforces an 8 MiB per-call ceiling; keep JS writes safely below it. */
 const SAFE_JS_WRITE_LIMIT = 7 * 1024 * 1024;
 
@@ -87,54 +88,6 @@ async function clearDirectory(dirPath: string): Promise<void> {
   }
 }
 
-interface ParsedSegment {
-  url: string;
-  duration: number;
-}
-
-function parseMediaSegments(playlist: string, baseUrl: string): ParsedSegment[] {
-  const lines = playlist.split(/\r?\n/).map((l) => l.trim());
-  const segments: ParsedSegment[] = [];
-  let pendingDur = 6.0;
-  for (const line of lines) {
-    if (!line) continue;
-    if (line.startsWith("#EXTINF:")) {
-      const num = Number.parseFloat(line.slice(8).split(",")[0]);
-      if (Number.isFinite(num) && num > 0) pendingDur = num;
-      continue;
-    }
-    if (line.startsWith("#")) continue;
-    segments.push({ url: resolveUrl(baseUrl, line), duration: pendingDur });
-    pendingDur = 6.0;
-  }
-  return segments;
-}
-
-function segmentFileName(index: number): string {
-  return `seg-${String(index).padStart(5, "0")}.ts`;
-}
-
-function buildSegmentedLocalManifest(segments: ParsedSegment[]): string {
-  let maxDur = 1;
-  const bodyLines: string[] = [];
-  for (let i = 0; i < segments.length; i++) {
-    const dur = Math.max(0.1, segments[i].duration);
-    if (dur > maxDur) maxDur = dur;
-    bodyLines.push(`#EXTINF:${dur.toFixed(3)},`);
-    bodyLines.push(segmentFileName(i));
-  }
-  return [
-    "#EXTM3U",
-    "#EXT-X-VERSION:3",
-    `#EXT-X-TARGETDURATION:${Math.ceil(maxDur)}`,
-    "#EXT-X-MEDIA-SEQUENCE:0",
-    "#EXT-X-PLAYLIST-TYPE:VOD",
-    ...bodyLines,
-    "#EXT-X-ENDLIST",
-    "",
-  ].join("\n");
-}
-
 async function resolveMediaPlaylist(url: string, depth = 0): Promise<{ finalUrl: string; body: string }> {
   let lastErr: unknown;
   let body = "";
@@ -162,205 +115,180 @@ async function resolveMediaPlaylist(url: string, depth = 0): Promise<{ finalUrl:
   return { finalUrl: url, body };
 }
 
-/**
- * Downloads an HLS or direct MP4 episode into local storage:
- * - HLS segments are written incrementally per-segment (`seg-00000.ts`, ...) into a task folder so RAM stays low,
- *   NSH's 8 MiB `fs.writeFile` ceiling is never exceeded, and paused tasks resume cleanly without redownloading.
- * - Direct MP4 files (and any >7 MiB single segment) stream directly to disk via Rust native `downloadToFile`.
- */
-export async function runDownloadTask(
-  task: DownloadTask,
-  options: {
-    stripAds: boolean;
-    onUpdate: (patch: Partial<DownloadTask>) => void;
-  },
-): Promise<void> {
-  const controller = new AbortController();
-  activeAbort.set(task.id, controller);
+function checkCancelled(signal: AbortSignal): void {
+  if (signal.aborted) throw new Error("下载已取消");
+}
 
-  const root = getDownloadsRootDir();
-  const safeName = `${task.title}-${task.episodeTitle}`.replace(/[\\/:*?"<>|\s]+/g, "_");
-  const taskDir = path.join(root, `${safeName}-${task.id}`);
-
-  // Build ordered candidate list: primary source first, followed by deduplicated backup sources for the same episode.
-  const candidates: Array<{ sourceId: string; sourceName: string; vodId?: string; streamUrl: string }> = [
-    { sourceId: task.sourceId, sourceName: task.sourceName, vodId: task.vodId, streamUrl: task.streamUrl },
-  ];
-  for (const fb of task.fallbackSources ?? []) {
-    if (fb.streamUrl && !candidates.some((c) => c.streamUrl === fb.streamUrl)) {
-      candidates.push(fb);
-    }
-  }
-
-  options.onUpdate({ status: "downloading", error: undefined, speedBytesPerSec: 0 });
-
+/** Only complete, atomically promoted files can be reused on resume. */
+async function downloadFile(url: string, destination: string, signal: AbortSignal): Promise<number> {
+  const temporary = `${destination}.part`;
   try {
-    await mkdir(root, { recursive: true });
-
-    let lastErr: unknown;
-    let tried = 0;
-
-    for (const candidate of candidates) {
-      if (controller.signal.aborted) return;
-      tried++;
-
-      const switchedSource = candidate.streamUrl !== task.streamUrl;
-      if (switchedSource) {
-        // Switching to a different source: wipe partial segments from the failed source first.
-        await clearDirectory(taskDir);
-        options.onUpdate({
-          sourceId: candidate.sourceId,
-          sourceName: candidate.sourceName,
-          vodId: candidate.vodId ?? task.vodId,
-          streamUrl: candidate.streamUrl,
-          progress: 0,
-          completedSegments: 0,
-          totalSegments: 0,
-          bytesDownloaded: 0,
-          speedBytesPerSec: 0,
-        });
-      }
-
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      checkCancelled(signal);
       try {
-        if (!candidate.streamUrl.toLowerCase().includes(".m3u8")) {
-          const outPath = path.join(root, `${safeName}-${task.id}.mp4`);
-          const nativeBytes = await nativeDownloadToFile(candidate.streamUrl, outPath);
-          let byteLength = nativeBytes;
-          if (byteLength === null) {
-            const bytes = await fetchBinaryWithRetry(candidate.streamUrl, controller.signal);
-            if (controller.signal.aborted) return;
-            await writeFile(outPath, bytes);
-            byteLength = bytes.byteLength;
-          }
-          if (controller.signal.aborted) return;
-          options.onUpdate({
-            status: "completed",
-            progress: 100,
-            completedSegments: 1,
-            totalSegments: 1,
-            bytesDownloaded: byteLength,
-            localPath: outPath,
-            speedBytesPerSec: 0,
-          });
-          return;
+        let bytes = await nativeDownloadToFile(url, temporary, signal);
+        if (bytes === null) {
+          const data = await fetchBinaryWithRetry(url, signal);
+          checkCancelled(signal);
+          if (data.byteLength > SAFE_JS_WRITE_LIMIT) throw new Error("当前宿主无法缓存超过 7 MB 的资源，请使用完整桌面客户端");
+          await writeFile(temporary, data);
+          bytes = data.byteLength;
         }
-
-        const { finalUrl, body } = await resolveMediaPlaylist(candidate.streamUrl);
-        if (controller.signal.aborted) return;
-        const filtered = options.stripAds ? stripAdsNative(body, finalUrl).content : body;
-        const segments = parseMediaSegments(filtered, finalUrl);
-
-        if (segments.length === 0) {
-          throw new Error("未在 M3U8 中解析到视频分片");
-        }
-
-        await mkdir(taskDir, { recursive: true });
-
-        let completed = 0;
-        let totalBytes = 0;
-        let sessionBytes = 0;
-        let cursor = 0;
-        let lastEmitAt = 0;
-        const t0 = Date.now();
-        const concurrency = Math.min(4, segments.length);
-
-        options.onUpdate({ totalSegments: segments.length, completedSegments: 0, progress: 0 });
-
-        const emitProgress = (force = false) => {
-          const now = Date.now();
-          if (!force && now - lastEmitAt < 250) return;
-          lastEmitAt = now;
-          const elapsedSec = Math.max(0.2, (now - t0) / 1000);
-          options.onUpdate({
-            completedSegments: completed,
-            totalSegments: segments.length,
-            bytesDownloaded: totalBytes,
-            speedBytesPerSec: Math.round(sessionBytes / elapsedSec),
-            progress: Math.round((completed / segments.length) * 100),
-          });
-        };
-
-        const worker = async () => {
-          while (!controller.signal.aborted) {
-            const idx = cursor++;
-            if (idx >= segments.length) break;
-            const segPath = path.join(taskDir, segmentFileName(idx));
-
-            // Reuse already-downloaded segment cleanly on pause/resume.
-            if (await exists(segPath)) {
-              try {
-                const st = await stat(segPath);
-                if (st.size > 0) {
-                  completed++;
-                  totalBytes += st.size;
-                  emitProgress(completed === segments.length);
-                  continue;
-                }
-              } catch {
-                // Re-download if stat fails
-              }
-            }
-
-            const data = await fetchBinaryWithRetry(segments[idx].url, controller.signal);
-            if (controller.signal.aborted) return;
-
-            if (data.byteLength <= SAFE_JS_WRITE_LIMIT) {
-              await writeFile(segPath, data);
-            } else {
-              const streamed = await nativeDownloadToFile(segments[idx].url, segPath);
-              if (streamed === null) {
-                throw new Error("单个视频分片超过 8 MB 写入限制");
-              }
-            }
-
-            completed++;
-            totalBytes += data.byteLength;
-            sessionBytes += data.byteLength;
-            emitProgress(completed === segments.length);
-          }
-        };
-
-        await Promise.all(Array.from({ length: concurrency }, () => worker()));
-        if (controller.signal.aborted) return;
-
-        const indexM3u8Path = path.join(taskDir, "index.m3u8");
-        const manifest = buildSegmentedLocalManifest(segments);
-        await writeFile(indexM3u8Path, manifest);
-
-        options.onUpdate({
-          status: "completed",
-          progress: 100,
-          completedSegments: segments.length,
-          totalSegments: segments.length,
-          bytesDownloaded: totalBytes,
-          localPath: indexM3u8Path,
-          speedBytesPerSec: 0,
-        });
-        return;
-      } catch (err) {
-        if (controller.signal.aborted) throw err;
-        lastErr = err;
+        checkCancelled(signal);
+        if (bytes <= 0) throw new Error("片源返回了空文件");
+        if (await exists(destination)) await unlink(destination);
+        checkCancelled(signal);
+        await rename(temporary, destination);
+        checkCancelled(signal);
+        return bytes;
+      } catch (error) {
+        checkCancelled(signal);
+        lastError = error;
+        if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
       }
     }
-
-    throw new Error(formatDownloadError(lastErr, tried));
-  } catch (err) {
-    if (controller.signal.aborted) {
-      options.onUpdate({ status: "paused", speedBytesPerSec: 0 });
-    } else {
-      options.onUpdate({
-        status: "failed",
-        speedBytesPerSec: 0,
-        error: err instanceof Error ? err.message : "下载失败",
-      });
-    }
+    throw lastError;
   } finally {
-    activeAbort.delete(task.id);
+    try { await unlink(temporary); } catch { /* no unfinished files to reuse */ }
   }
 }
 
-export function pauseDownloadTask(taskId: string): void {
-  activeAbort.get(taskId)?.abort();
+/** One owner per task; every previous run and failed source drains before files are reused. */
+export async function runDownloadTask(
+  task: DownloadTask,
+  options: { stripAds: boolean; onUpdate: (patch: Partial<DownloadTask>) => void },
+): Promise<void> {
+  const previous = activeRuns.get(task.id);
+  previous?.controller.abort();
+  const controller = new AbortController();
+  let finish!: () => void;
+  const done = new Promise<void>(resolve => { finish = resolve; });
+  const run = { controller, done };
+  activeRuns.set(task.id, run);
+  const ownsTask = () => activeRuns.get(task.id) === run;
+  const update = (patch: Partial<DownloadTask>) => {
+    if (ownsTask() && !controller.signal.aborted) options.onUpdate(patch);
+  };
+  const root = getDownloadsRootDir();
+  const taskDir = getTaskDirectory(task);
+  const safeName = `${task.title}-${task.episodeTitle}`.replace(/[\\/:*?"<>|\s]+/g, "_");
+  const candidates = [
+    { sourceId: task.sourceId, sourceName: task.sourceName, vodId: task.vodId, streamUrl: task.streamUrl },
+    ...(task.fallbackSources ?? []).filter((candidate, index, list) =>
+      candidate.streamUrl && candidate.streamUrl !== task.streamUrl && list.findIndex(c => c.streamUrl === candidate.streamUrl) === index),
+  ];
+  try {
+    await previous?.done;
+    checkCancelled(controller.signal);
+    await mkdir(root, { recursive: true });
+    update({ status: "downloading", error: undefined, speedBytesPerSec: 0 });
+    let lastError: unknown;
+    for (const candidate of candidates) {
+      checkCancelled(controller.signal);
+      const attempt = new AbortController();
+      const cancelAttempt = () => attempt.abort();
+      controller.signal.addEventListener("abort", cancelAttempt, { once: true });
+      try {
+        if (candidate.streamUrl !== task.streamUrl) {
+          await clearDirectory(taskDir);
+          checkCancelled(attempt.signal);
+          update({ sourceId: candidate.sourceId, sourceName: candidate.sourceName,
+            vodId: candidate.vodId ?? task.vodId, streamUrl: candidate.streamUrl,
+            progress: 0, completedSegments: 0, totalSegments: 0, bytesDownloaded: 0, speedBytesPerSec: 0 });
+        }
+        if (!candidate.streamUrl.toLowerCase().includes(".m3u8")) {
+          const destination = path.join(root, `${safeName}-${task.id}.mp4`);
+          const bytes = await downloadFile(candidate.streamUrl, destination, attempt.signal);
+          update({ status: "completed", progress: 100, completedSegments: 1, totalSegments: 1,
+            bytesDownloaded: bytes, localPath: destination, speedBytesPerSec: 0 });
+          return;
+        }
+        const { finalUrl, body } = await resolveMediaPlaylist(candidate.streamUrl);
+        checkCancelled(attempt.signal);
+        // Removing encrypted/ranged entries changes implicit IV/offset numbering. Preserve their timeline.
+        const canStrip = !/#EXT-X-(KEY|BYTERANGE):/.test(body);
+        const filtered = options.stripAds && canStrip ? stripAdsNative(body, finalUrl).content : body;
+        const plan = planOfflineHls(filtered, finalUrl);
+        const identity = JSON.stringify({ source: finalUrl, manifest: plan.manifest });
+        let savedIdentity: string | undefined;
+        try { savedIdentity = await readFile(path.join(taskDir, "plan.json"), "utf8"); } catch { /* first run */ }
+        checkCancelled(attempt.signal);
+        if (savedIdentity !== identity) await clearDirectory(taskDir);
+        await mkdir(taskDir, { recursive: true });
+        checkCancelled(attempt.signal);
+        await writeFile(path.join(taskDir, "plan.json"), identity);
+        let completed = 0, totalBytes = 0, sessionBytes = 0, cursor = 0, lastEmitAt = 0;
+        let failure: unknown;
+        const started = Date.now();
+        update({ totalSegments: plan.segmentCount, completedSegments: 0, progress: 0 });
+        const emitProgress = () => {
+          const now = Date.now();
+          if (now - lastEmitAt < 250 && completed !== plan.segmentCount) return;
+          lastEmitAt = now;
+          update({ completedSegments: completed, totalSegments: plan.segmentCount, bytesDownloaded: totalBytes,
+            speedBytesPerSec: Math.round(sessionBytes / Math.max(0.2, (now - started) / 1000)),
+            progress: Math.round(completed / plan.segmentCount * 100) });
+        };
+        const worker = async () => {
+          try {
+            while (!attempt.signal.aborted) {
+              const resource = plan.resources[cursor++];
+              if (!resource) return;
+              const destination = path.join(taskDir, resource.fileName);
+              let size = 0;
+              try { size = (await stat(destination)).size; } catch { /* no completed resource */ }
+              checkCancelled(attempt.signal);
+              if (size <= 0) {
+                size = await downloadFile(resource.url, destination, attempt.signal);
+                sessionBytes += size;
+              }
+              checkCancelled(attempt.signal);
+              completed += resource.segments;
+              totalBytes += size;
+              emitProgress();
+            }
+          } catch (error) {
+            failure ??= error;
+            attempt.abort();
+            throw error;
+          }
+        };
+        // A rejection stops siblings, then we wait for every write/cancel to finish before failover.
+        await Promise.allSettled(Array.from({ length: Math.min(4, plan.resources.length) }, worker));
+        if (failure) throw failure;
+        checkCancelled(attempt.signal);
+        const index = path.join(taskDir, "index.m3u8");
+        await writeFile(index, plan.manifest);
+        checkCancelled(attempt.signal);
+        update({ status: "completed", progress: 100, completedSegments: plan.segmentCount,
+          totalSegments: plan.segmentCount, bytesDownloaded: totalBytes, localPath: index, speedBytesPerSec: 0 });
+        return;
+      } catch (error) {
+        checkCancelled(controller.signal);
+        lastError = error;
+      } finally {
+        attempt.abort();
+        controller.signal.removeEventListener("abort", cancelAttempt);
+      }
+    }
+    throw new Error(formatDownloadError(lastError, candidates.length));
+  } catch (error) {
+    if (controller.signal.aborted) {
+      if (ownsTask()) options.onUpdate({ status: "paused", speedBytesPerSec: 0 });
+    } else {
+      update({ status: "failed", speedBytesPerSec: 0, error: error instanceof Error ? error.message : String(error) });
+    }
+  } finally {
+    if (ownsTask()) activeRuns.delete(task.id);
+    finish();
+  }
+}
+
+export async function pauseDownloadTask(taskId: string): Promise<void> {
+  const run = activeRuns.get(taskId);
+  run?.controller.abort();
+  await run?.done;
 }
 
 export function getTaskDirectory(task: Pick<DownloadTask, "id" | "title" | "episodeTitle">): string {
@@ -372,6 +300,7 @@ export async function removeDownloadedFile(
   localPath?: string,
   task?: Pick<DownloadTask, "id" | "title" | "episodeTitle">,
 ): Promise<void> {
+  if (task) await pauseDownloadTask(task.id);
   if (localPath) {
     const baseName = path.basename(localPath).toLowerCase();
     // Clean up segmented download folder (`.../downloads/<taskDir>/index.m3u8`)
@@ -398,5 +327,7 @@ export async function removeDownloadedFile(
   // Also remove any partially downloaded segment folder if task was paused/failed before completion
   if (task) {
     await clearDirectory(getTaskDirectory(task));
+    const mp4 = getTaskDirectory(task) + ".mp4";
+    for (const file of [mp4, mp4 + ".part"]) { try { await unlink(file); } catch {} }
   }
 }

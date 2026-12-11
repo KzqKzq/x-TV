@@ -182,8 +182,8 @@ pub fn ensure_proxy_started() -> Result<u16, String> {
         return Ok(state.port);
     }
 
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .map_err(|e| format!("无法绑定本地代理端口: {e}"))?;
+    let listener =
+        TcpListener::bind("127.0.0.1:0").map_err(|e| format!("无法绑定本地代理端口: {e}"))?;
     let port = listener
         .local_addr()
         .map_err(|e| format!("读取本地代理端口失败: {e}"))?
@@ -267,6 +267,17 @@ pub fn http_get_text(url: &str, headers: &HashMap<String, String>) -> Result<Str
 
     let resp = req.call().map_err(|e| format!("请求失败: {e}"))?;
     resp.into_string().map_err(|e| format!("读取响应失败: {e}"))
+}
+
+pub fn download_config() -> Result<ProxyConfig, String> {
+    ensure_proxy_started()?;
+    SERVER_STATE
+        .get()
+        .ok_or("代理服务未就绪")?
+        .config
+        .lock()
+        .map(|config| config.clone())
+        .map_err(|e| e.to_string())
 }
 
 /// Streams a remote URL directly to a local file in 64 KB chunks (no 8 MiB JS `fs.writeFile` limit).
@@ -386,9 +397,10 @@ fn build_candidate_urls(raw_url: &str) -> Vec<String> {
 
     // If an HD `/view/photo/l/public/` image fails (e.g., 404/403/418), fall back to standard poster size.
     if parsed.path().contains("/view/photo/l/public/") {
-        let fallback_path = parsed
-            .path()
-            .replace("/view/photo/l/public/", "/view/photo/s_ratio_poster/public/");
+        let fallback_path = parsed.path().replace(
+            "/view/photo/l/public/",
+            "/view/photo/s_ratio_poster/public/",
+        );
         let mut std_same = parsed.clone();
         std_same.set_path(&fallback_path);
         push_unique(&mut candidates, std_same.to_string());
@@ -446,12 +458,21 @@ fn handle_connection(mut stream: TcpStream, state: &ProxyServerState) -> std::io
     let params = parse_query(query);
 
     match path {
-        "/health" => write_json_ok(&mut stream, &format!("{{\"ok\":true,\"port\":{}}}", state.port)),
+        "/health" => write_json_ok(
+            &mut stream,
+            &format!("{{\"ok\":true,\"port\":{}}}", state.port),
+        ),
         "/local" => {
             let Some(file_path) = params.get("path") else {
                 return write_error(&mut stream, 400, "Missing path");
             };
-            serve_local_file(&mut stream, state, PathBuf::from(file_path), &req_headers, is_head)
+            serve_local_file(
+                &mut stream,
+                state,
+                PathBuf::from(file_path),
+                &req_headers,
+                is_head,
+            )
         }
         "/stream" => {
             let Some(raw_url) = params.get("url") else {
@@ -670,7 +691,9 @@ fn serve_remote_stream(
     if status == 200
         && content_type.to_ascii_lowercase().starts_with("image/")
         && cache_key.is_some()
-        && parsed_len.map(|n| n <= MAX_SINGLE_CACHED_IMAGE_BYTES).unwrap_or(true)
+        && parsed_len
+            .map(|n| n <= MAX_SINGLE_CACHED_IMAGE_BYTES)
+            .unwrap_or(true)
     {
         let mut reader = resp.into_reader();
         let mut buffered = Vec::with_capacity(parsed_len.unwrap_or(64 * 1024).min(512 * 1024));
@@ -740,7 +763,11 @@ fn serve_remote_stream(
          Accept-Ranges: bytes\r\n\
          Connection: close\r\n",
         status,
-        if status == 206 { "Partial Content" } else { "OK" },
+        if status == 206 {
+            "Partial Content"
+        } else {
+            "OK"
+        },
         content_type
     );
     if let Some(cr) = content_range {
@@ -816,7 +843,10 @@ fn serve_local_file(
         _ => "application/octet-stream",
     };
 
-    if let Some(range_hdr) = req_headers.get("range").and_then(|r| parse_byte_range(r, len)) {
+    if let Some(range_hdr) = req_headers
+        .get("range")
+        .and_then(|r| parse_byte_range(r, len))
+    {
         let (start, end) = range_hdr;
         let count = end - start + 1;
         file.seek(SeekFrom::Start(start))?;
@@ -854,20 +884,40 @@ fn serve_local_file(
 }
 
 fn rewrite_local_m3u8(content: &str, base_dir: &std::path::Path, origin: &str) -> String {
+    let local_uri = |uri: &str| {
+        if uri.starts_with("http://") || uri.starts_with("https://") {
+            return uri.to_string();
+        }
+        let encoded = encode_component(&base_dir.join(uri).to_string_lossy());
+        format!("{origin}/local?path={encoded}")
+    };
     let mut out = String::with_capacity(content.len() + 256);
     for raw_line in content.lines() {
         let trimmed = raw_line.trim();
-        if trimmed.is_empty()
-            || trimmed.starts_with('#')
+        if trimmed.starts_with('#') {
+            // Keys and fMP4 initialization segments are URI attributes, not media lines.
+            let mut rest = raw_line;
+            while let Some(start) = rest.find("URI=\"") {
+                let value_start = start + 5;
+                let Some(end) = rest[value_start..].find('"') else {
+                    break;
+                };
+                out.push_str(&rest[..value_start]);
+                out.push_str(&local_uri(&rest[value_start..value_start + end]));
+                out.push('"');
+                rest = &rest[value_start + end + 1..];
+            }
+            out.push_str(rest);
+            out.push('\n');
+        } else if trimmed.is_empty()
             || trimmed.starts_with("http://")
             || trimmed.starts_with("https://")
         {
             out.push_str(raw_line);
             out.push('\n');
         } else {
-            let full_path = base_dir.join(trimmed);
-            let encoded = encode_component(&full_path.to_string_lossy());
-            out.push_str(&format!("{origin}/local?path={encoded}\n"));
+            out.push_str(&local_uri(trimmed));
+            out.push('\n');
         }
     }
     out
@@ -950,6 +1000,22 @@ fn write_error(stream: &mut TcpStream, code: u16, msg: &str) -> std::io::Result<
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn local_hls_rewrites_key_and_init_attributes_without_changing_ranges() {
+        let manifest = "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\",IV=0x42\n#EXT-X-MAP:URI=\"init.mp4\",BYTERANGE=\"128@0\"\n#EXTINF:6,\n#EXT-X-BYTERANGE:64@128\nmedia.mp4\n";
+        let rewritten = super::rewrite_local_m3u8(
+            manifest,
+            std::path::Path::new("cache"),
+            "http://127.0.0.1:1",
+        );
+        assert_eq!(
+            rewritten.matches("http://127.0.0.1:1/local?path=").count(),
+            3
+        );
+        assert!(rewritten.contains("IV=0x42"));
+        assert!(rewritten.contains("BYTERANGE=\"128@0\""));
+        assert!(rewritten.contains("#EXT-X-BYTERANGE:64@128"));
+    }
     use super::*;
 
     #[test]
@@ -975,15 +1041,34 @@ mod tests {
         let url = "https://img3.doubanio.com/view/photo/l/public/p2912345678.jpg";
         let candidates = build_candidate_urls(url);
         assert_eq!(candidates[0], url);
-        assert!(candidates.contains(&"https://img1.doubanio.com/view/photo/l/public/p2912345678.jpg".to_string()));
-        assert!(candidates.contains(&"https://img2.doubanio.com/view/photo/l/public/p2912345678.jpg".to_string()));
-        assert!(candidates.contains(&"https://img9.doubanio.com/view/photo/l/public/p2912345678.jpg".to_string()));
-        assert!(candidates.contains(&"https://img3.doubanio.com/view/photo/s_ratio_poster/public/p2912345678.jpg".to_string()));
-        assert!(candidates.contains(&"https://img1.doubanio.com/view/photo/s_ratio_poster/public/p2912345678.jpg".to_string()));
+        assert!(candidates.contains(
+            &"https://img1.doubanio.com/view/photo/l/public/p2912345678.jpg".to_string()
+        ));
+        assert!(candidates.contains(
+            &"https://img2.doubanio.com/view/photo/l/public/p2912345678.jpg".to_string()
+        ));
+        assert!(candidates.contains(
+            &"https://img9.doubanio.com/view/photo/l/public/p2912345678.jpg".to_string()
+        ));
+        assert!(
+            candidates.contains(
+                &"https://img3.doubanio.com/view/photo/s_ratio_poster/public/p2912345678.jpg"
+                    .to_string()
+            )
+        );
+        assert!(
+            candidates.contains(
+                &"https://img1.doubanio.com/view/photo/s_ratio_poster/public/p2912345678.jpg"
+                    .to_string()
+            )
+        );
         assert_eq!(candidates.len(), 8);
 
         let non_douban = "https://cdn.example.com/poster.jpg";
-        assert_eq!(build_candidate_urls(non_douban), vec![non_douban.to_string()]);
+        assert_eq!(
+            build_candidate_urls(non_douban),
+            vec![non_douban.to_string()]
+        );
     }
 
     #[test]
@@ -995,7 +1080,11 @@ mod tests {
         assert!(cache.get("b").is_some());
 
         // Inserting "c" exceeds both entry limit (2) and byte limit (10)
-        cache.insert("c".to_string(), "image/webp".to_string(), vec![9, 10, 11, 12]);
+        cache.insert(
+            "c".to_string(),
+            "image/webp".to_string(),
+            vec![9, 10, 11, 12],
+        );
         assert!(cache.get("a").is_none());
         assert!(cache.get("b").is_some());
         assert!(cache.get("c").is_some());

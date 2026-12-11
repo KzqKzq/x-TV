@@ -206,7 +206,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                   <Text class="min-w-0 flex-1 line-clamp-1 text-sm font-semibold text-stage-foreground">
                     {sess().title}
                   </Text>
-                  <Badge variant="neutral" label={currentEpisode()?.title ?? "正片"} />
+                  <Badge variant="neutral" label={currentEpisode()?.title ?? "正片"} testID="player-episode-badge" />
                   <Badge variant="neutral" label={sess().sourceName} />
                   <If when={resolutionLabel()}>
                     {(res) => <Badge variant="primary" label={res()} />}
@@ -219,7 +219,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                 <View class="shrink-0 flex-row items-center gap-1.5">
                   <IconButton icon="maximize" variant="glass" pill accessibilityLabel="全屏播放 (F11)" testID="player-header-fullscreen" onPress={props.onToggleFullscreen} />
                   <Button
-                    size="xs"
+                    size="md"
                     pill
                     variant="glass"
                     icon="panelLeft"
@@ -232,9 +232,11 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                     {playerSidebarOpen() ? "收起侧栏" : "选集与片源"}
                   </Button>
                   <If when={win.titleBar().right === 0}>
-                    <IconButton icon="minus" size="sm" accessibilityLabel="最小化窗口" onPress={() => win.minimize()} />
-                    <IconButton icon="maximize" size="sm" accessibilityLabel="最大化或还原窗口" onPress={() => win.setMode(win.state()?.mode === "maximized" ? "normal" : "maximized")} />
-                    <IconButton icon="x" size="sm" accessibilityLabel="关闭窗口" onPress={() => win.close()} />
+                    <View class="ml-2 flex-row items-center gap-1 border-l border-border/50 pl-2">
+                      <IconButton icon="minus" size="md" testID="player-window-minimize" accessibilityLabel="最小化窗口" onPress={() => win.minimize()} />
+                      <IconButton icon="maximize" size="md" accessibilityLabel="最大化或还原窗口" onPress={() => win.setMode(win.state()?.mode === "maximized" ? "normal" : "maximized")} />
+                      <IconButton icon="x" size="md" accessibilityLabel="关闭窗口" onPress={() => win.close()} />
+                    </View>
                   </If>
                 </View>
               </View>
@@ -257,8 +259,8 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
               />
 
               {/* Native Liquid Glass Transport Controls Strip docked below stage */}
-              <View class="px-3 py-2" style={{ display: props.fullscreen ? "none" : "flex" }}>
-                <GlassSurface class="gap-2.5 px-4 py-3">
+              <View class="w-full flex-row justify-center px-3 py-2" style={{ display: props.fullscreen ? "none" : "flex" }}>
+                <GlassSurface testID="player-transport" class="w-full max-w-4xl gap-2.5 px-4 py-3">
                   {/* Seek Scrubber */}
                   <View class="flex-row items-center gap-3">
                     <Text class="w-16 font-mono text-xs text-muted-foreground">

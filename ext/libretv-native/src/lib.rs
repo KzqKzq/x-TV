@@ -1,8 +1,9 @@
+pub mod download;
 pub mod m3u8;
 pub mod proxy;
 
-use std::collections::HashMap;
 use nsh_core::prelude::*;
+use std::collections::HashMap;
 
 /// Native media proxy, M3U8 ad filter, and IPTV playlist parser for LibreTV Desktop.
 #[module]
@@ -10,6 +11,29 @@ pub struct LibreTvNative;
 
 #[module]
 impl LibreTvNative {
+    /// Registers a file transfer before its asynchronous work starts, so early cancellation is safe.
+    pub fn prepare_download(id: String) -> Result<(), String> {
+        download::prepare(id)
+    }
+
+    /// Interrupts an active or not-yet-started file transfer.
+    pub fn cancel_download(id: String) {
+        download::cancel(&id);
+    }
+
+    /// Streams a cancellable HTTP(S) file to a staging path off the UI thread.
+    pub async fn download_to_file_cancellable(
+        url: String,
+        dest_path: String,
+        id: String,
+    ) -> Result<String, String> {
+        blocking(move || {
+            let bytes = download::run(&url, &dest_path, &id)?;
+            Ok(format!("{{\"bytes\":{bytes}}}"))
+        })
+        .await
+        .map_err(|e| format!("下载任务失败: {e}"))?
+    }
     /// Starts the local loopback CORS stream proxy (idempotent) and returns JSON `{ port, baseUrl }`.
     pub fn start_proxy() -> Result<String, String> {
         let port = proxy::ensure_proxy_started()?;
@@ -66,5 +90,6 @@ impl LibreTvNative {
 
 #[native_module("libretv-native")]
 fn native(registry: &mut Registry) {
+    registry.assets(assets!());
     registry.module::<LibreTvNative>();
 }

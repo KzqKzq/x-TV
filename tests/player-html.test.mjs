@@ -49,6 +49,7 @@ function setup() {
 
   elements.set('v', element('v', 'VIDEO'));
   elements.set('idle', element('idle', 'DIV'));
+  elements.set('idle-label', element('idle-label', 'SPAN'));
   elements.set('hud', element('hud', 'DIV'));
   elements.set('seek', element('seek', 'INPUT'));
   elements.set('toggle', element('toggle', 'BUTTON'));
@@ -106,6 +107,29 @@ function setup() {
     pendingTimerCount: () => activeTimers.size,
   };
 }
+
+test('loading indicator covers connect, buffer, recovery, source changes and fatal errors', () => {
+  const { api, elements, video } = setup();
+  const idle = elements.get('idle');
+  const label = elements.get('idle-label');
+  api.load('https://media.test/channel.mp4', 0, true);
+  assert.equal(idle.classList.contains('hidden'), false);
+  assert.match(label.textContent, /直播/);
+  video.fire('canplay');
+  assert.equal(idle.classList.contains('hidden'), true);
+  video.paused = false;
+  video.fire('waiting');
+  assert.equal(idle.classList.contains('hidden'), false);
+  assert.match(label.textContent, /缓冲/);
+  video.fire('playing');
+  assert.equal(idle.classList.contains('hidden'), true);
+  video.fire('error');
+  assert.equal(idle.classList.contains('is-error'), true);
+  assert.match(label.textContent, /失败/);
+  api.load('https://media.test/next.mp4', 0, false);
+  assert.equal(idle.classList.contains('is-error'), false);
+  assert.equal(idle.classList.contains('hidden'), false);
+});
 
 test('fullscreen, exit and capture-phase shortcuts reach the native window bridge even when video has focus', () => {
   const { doc, video, events, elements, api } = setup();

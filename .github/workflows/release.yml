@@ -37,6 +37,7 @@ jobs:
             ~/.cargo/git/db
             ~/.nsh
             .nsh/rust/target
+            target
             ext/libretv-native/target
           key: ${{ runner.os }}-nsh-0.8.1-${{ hashFiles('nsh.json', 'rust-toolchain.toml', 'ext/libretv-native/Cargo.lock') }}
           restore-keys: |
@@ -45,22 +46,36 @@ jobs:
       - name: Install NSH CLI
         shell: pwsh
         run: |
+          $env:NSH_VERSION = 'v0.8.1'
           irm https://nsh.dev/install.ps1 | iex
           "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Run Rust unit tests & NSH type check
+      - name: Set up Node.js for regression tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run regression tests & NSH type check
         shell: pwsh
         run: |
           nsh --version
-          cargo test --manifest-path ext/libretv-native/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           nsh check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          nsh test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test tests/player-html.test.mjs tests/offline-hls.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --experimental-vm-modules --test tests/downloads.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package Windows portable (.zip) and installer (.exe)
         shell: pwsh
         run: |
           $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "${{ inputs.tag }}" }
           if (-not $tag) { $tag = "v0.1.0-beta.1" }
-          $appVersion = ($tag -replace '^v', '') -replace '-.*$', ''
+          # NSH derives numeric Windows file versions separately; update metadata needs full SemVer.
+          $appVersion = $tag -replace '^v', ''
           Write-Host "Packaging tag=$tag (app-version=$appVersion)"
 
           # Add preinstalled Inno Setup 6 to PATH if available on windows-latest

@@ -139,8 +139,8 @@ export function LivePage(props: { fullscreen: boolean; onToggleFullscreen: () =>
           class="flex-1 w-full"
         />
 
-        <View class="px-3 py-2" style={{ display: props.fullscreen ? "none" : "flex" }}>
-          <GlassSurface class="flex-row items-center justify-between px-4 py-2.5">
+        <View class="w-full flex-row justify-center px-3 py-2" style={{ display: props.fullscreen ? "none" : "flex" }}>
+          <GlassSurface class="w-full max-w-4xl flex-row flex-wrap items-center justify-between gap-2 px-4 py-2.5">
             <View class="flex-row items-center gap-2">
               <IconButton icon="maximize" variant="glass" pill accessibilityLabel="全屏直播 (F11)" testID="live-fullscreen" onPress={props.onToggleFullscreen} />
               <Button

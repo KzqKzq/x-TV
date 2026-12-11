@@ -38,6 +38,7 @@ export function Slider(props: {
       indicatorClass="h-1.5 w-full rounded-full bg-muted"
       rangeClass="-ml-1.5 h-1.5 rounded-full bg-primary"
       thumbClass={`size-3.5 rounded-full bg-primary border border-background shadow-sm group-hover:scale-110 active:scale-125 ${MOTION_CLASS.controlPress}`}
+      thumbStyle={{ borderColor: "rgba(255,255,255,0.65)", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.7), 0 2px 8px rgba(0,0,0,0.25)" }}
     >
       <If when={props.label}>
         {(text) => <Text class="text-xs text-muted-foreground">{text()}</Text>}

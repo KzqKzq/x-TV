@@ -25,10 +25,11 @@ export function Badge(props: {
   label: string;
   variant?: BadgeVariant;
   class?: string;
+  testID?: string;
 }) {
   const variant = () => props.variant ?? "neutral";
   return (
-    <View class={`self-start rounded-(--radius-sm) px-1.5 py-0.5 ${BADGE_BG[variant()]} ${props.class ?? ""}`}>
+    <View testID={props.testID} class={`self-center items-center justify-center rounded-(--radius-sm) px-1.5 py-0.5 ${BADGE_BG[variant()]} ${props.class ?? ""}`}>
       <Text class={`text-xs ${BADGE_TEXT[variant()]}`}>{props.label}</Text>
     </View>
   );

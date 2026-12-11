@@ -51,6 +51,12 @@ test("player has an immersive shell, a fullscreen action and a way back", async 
   await app.waitFor("id:cinema-player-viewport");
   expect(app.shows("id:nav-tab-discover")).toBe(false);
   expect(app.shows("id:player-fullscreen")).toBe(true);
+  const transport = app.layout("id:player-transport")!;
+  const stage = app.layout("id:cinema-player-viewport")!;
+  expect(Math.abs((transport.x + transport.width / 2) - (stage.x + stage.width / 2)) < 2).toBe(true);
+  const badge = app.layout("id:player-episode-badge")!;
+  const fullscreenButton = app.layout("id:player-header-fullscreen")!;
+  expect(Math.abs((badge.y + badge.height / 2) - (fullscreenButton.y + fullscreenButton.height / 2)) < 2).toBe(true);
   expect(app.viewStyle("id:player-shell")?.backgroundColor).toBe("#0a0a0cff");
   expect(app.texts()).toContain("选集与片源");
   expect(app.texts().includes("共 1 集")).toBe(false);
@@ -439,6 +445,11 @@ test("legacy cached collections reject mismatched vodId posters and repair via s
 });
 
 test("in-app updater compares semver, auto-pops modal on startup, supports skip and manual Settings check", async () => {
+  const release = (version: string) => JSON.stringify([{ tag_name: `v${version}`, assets: [] }]);
+  expect(parseGithubReleaseUpdate(release("0.2.1-beta.2"), "0.2.1-beta.1")?.version).toBe("0.2.1-beta.2");
+  expect(parseGithubReleaseUpdate(release("0.2.1"), "0.2.1-beta.2")?.version).toBe("0.2.1");
+  // Older beta.1 builds were incorrectly packaged as 0.2.0: the next release must exceed that core.
+  expect(parseGithubReleaseUpdate(release("0.2.1-beta.1"), "0.2.0")?.version).toBe("0.2.1-beta.1");
   expect(compareSemver("0.2.0", "0.1.0")).toBeGreaterThan(0);
   expect(compareSemver("0.1.0", "0.1.0-beta.1")).toBeGreaterThan(0);
   expect(compareSemver("0.1.0-beta.2", "0.1.0-beta.1")).toBeGreaterThan(0);

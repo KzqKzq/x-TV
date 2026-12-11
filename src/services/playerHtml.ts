@@ -48,10 +48,18 @@ export function buildCinemaPlayerHtml(): string {
     pointer-events: none;
   }
   #idle.hidden { display: none; }
+  #idle::before { content: ""; width: 32px; height: 32px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,.12); border-top-color: #f5f5f7;
+    animation: loading-spin .85s linear infinite; }
+  #idle.is-error::before { display: none; }
+  #idle.is-error { color: #d1d1d6; padding: 24px; text-align: center; }
+  @keyframes loading-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { #idle::before { animation: none; } }
   #hud { display: none; position: absolute; bottom: 24px; left: 24px; right: 24px;
     align-items: center; gap: 16px; padding: 16px 20px; border-radius: 20px;
-    background: rgba(24,26,30,.78); backdrop-filter: blur(24px);
-    border: 1px solid rgba(255,255,255,.24); transition: opacity .2s; }
+    background: linear-gradient(135deg,rgba(255,255,255,.1),transparent 60%),rgba(40,40,40,.72);
+    backdrop-filter: blur(6px) saturate(150%); box-shadow: inset 0 1px 0 rgba(255,255,255,.12),0 12px 36px rgba(0,0,0,.22);
+    border: 1px solid rgba(255,255,255,.24); border-top-color: rgba(255,255,255,.45); transition: opacity .2s; }
   body.fullscreen #hud { display: flex; }
   body.fullscreen.hide-hud #hud { opacity: 0; pointer-events: none; }
   body.fullscreen.hide-hud { cursor: none; }
@@ -62,12 +70,11 @@ export function buildCinemaPlayerHtml(): string {
   #clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
   #audio { width: 90px; accent-color: white; }
 </style>
-<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js"></script>
 </head>
 <body>
 <div id="stage">
   <video id="v" playsinline preload="auto" crossorigin="anonymous"></video>
-  <div id="idle"><span>准备就绪</span></div>
+  <div id="idle" role="status" aria-live="polite"><span id="idle-label">正在连接片源…</span></div>
   <div id="hud" aria-label="全屏播放控制">
     <button id="toggle" aria-label="播放或暂停">播放</button>
     <input id="seek" type="range" min="0" max="100" value="0" step="0.1" aria-label="播放进度" />
@@ -76,10 +83,30 @@ export function buildCinemaPlayerHtml(): string {
     <button id="exit">退出全屏</button>
   </div>
 </div>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js"></script>
 <script>
 (function() {
   var video = document.getElementById("v");
   var idle = document.getElementById("idle");
+  var idleLabel = document.getElementById("idle-label");
+  function showLoading(message) {
+    idle.classList.remove("hidden");
+    idle.classList.remove("is-error");
+    idleLabel.textContent = message;
+  }
+  function showError(message) {
+    idle.classList.remove("hidden");
+    idle.classList.add("is-error");
+    idleLabel.textContent = message;
+  }
+  function hideLoading() { idle.classList.add("hidden"); }
+  video.addEventListener("loadstart", function() { showLoading("正在连接片源…"); });
+  video.addEventListener("waiting", function() { if (!video.paused) showLoading("正在缓冲画面…"); });
+  video.addEventListener("stalled", function() { if (!video.paused) showLoading("网络较慢，正在缓冲…"); });
+  video.addEventListener("seeking", function() { showLoading("正在定位画面…"); });
+  video.addEventListener("playing", hideLoading);
+  video.addEventListener("canplay", hideLoading);
+  video.addEventListener("seeked", function() { if (video.readyState >= 3) hideLoading(); });
   var hls = null;
   var audioCtx = null;
   var gainNode = null;
@@ -244,7 +271,7 @@ export function buildCinemaPlayerHtml(): string {
   }
 
   video.addEventListener("loadedmetadata", function() {
-    idle.classList.add("hidden");
+    showLoading("正在缓冲画面…");
     applyMediaPrefs();
     syncHud();
     emit({
@@ -268,11 +295,11 @@ export function buildCinemaPlayerHtml(): string {
   });
 
   video.addEventListener("play", function() {
-    idle.classList.add("hidden");
     emit({ type: "state", paused: false });
   });
 
   video.addEventListener("pause", function() {
+    if (!idle.classList.contains("is-error")) hideLoading();
     emit({ type: "state", paused: true });
   });
 
@@ -281,6 +308,7 @@ export function buildCinemaPlayerHtml(): string {
   });
 
   video.addEventListener("error", function() {
+    showError("视频加载失败，请切换片源或重试");
     emit({ type: "error", message: "视频流加载失败或格式不受支持" });
   });
 
@@ -297,7 +325,7 @@ export function buildCinemaPlayerHtml(): string {
     load: function(url, startSec, isLive) {
       if (!url) return;
       live = Boolean(isLive);
-      idle.classList.add("hidden");
+      showLoading(isLive ? "正在连接直播信号…" : "正在连接片源…");
       if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
 
       var wantsHls = url.indexOf(".m3u8") !== -1 || url.indexOf("/stream?") !== -1;
@@ -309,6 +337,7 @@ export function buildCinemaPlayerHtml(): string {
         });
         hls.on(window.Hls.Events.ERROR, function(_, data) {
           if (data && data.fatal) {
+            showError("片源连接失败，请切换线路重试");
             emit({ type: "error", message: "HLS 解析异常: " + (data.details || "network") });
           }
         });

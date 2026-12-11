@@ -22,6 +22,8 @@ export function Switch(props: {
       class={`flex-row items-center gap-2.5 disabled:opacity-45 ${props.class ?? ""}`}
       trackClass={`h-5 w-9 justify-center rounded-full border border-border bg-muted px-0.5 checked:border-primary checked:bg-primary ${MOTION_CLASS.controlHover}`}
       thumbClass={`size-4 rounded-full bg-card shadow-sm checked:translate-x-4 checked:bg-primary-foreground ${MOTION_CLASS.controlPress}`}
+      trackStyle={{ boxShadow: "inset 0 1px 3px rgba(0,0,0,0.16)" }}
+      thumbStyle={{ borderWidth: 1, borderColor: "rgba(255,255,255,0.45)", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.7), 0 2px 6px rgba(0,0,0,0.18)" }}
     >
       <If when={props.label}>
         {(text) => <Text class="text-sm text-foreground">{text()}</Text>}

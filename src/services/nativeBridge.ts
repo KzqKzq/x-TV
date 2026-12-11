@@ -56,7 +56,25 @@ export async function nativeHttpGet(
 }
 
 /** Streams a remote file directly to disk via Rust (no 8 MiB JS fs.writeFile limit). Returns bytes written, or null if unavailable. */
-export async function nativeDownloadToFile(url: string, destPath: string): Promise<number | null> {
+export async function nativeDownloadToFile(url: string, destPath: string, signal?: AbortSignal): Promise<number | null> {
+  if (signal) {
+    if (signal.aborted) throw new Error("下载已取消");
+    // Older/headless hosts fall back to abortable JS fetch rather than an uncancellable native call.
+    if (!LibreTvNative?.downloadToFileCancellable || !LibreTvNative?.prepareDownload || !LibreTvNative?.cancelDownload) return null;
+    const id = `file-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    LibreTvNative.prepareDownload(id);
+    const cancel = () => LibreTvNative.cancelDownload(id);
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      if (signal.aborted) throw new Error("下载已取消");
+      const raw = await LibreTvNative.downloadToFileCancellable(url, destPath, id);
+      if (signal.aborted) throw new Error("下载已取消");
+      return (JSON.parse(raw) as { bytes: number }).bytes;
+    } finally {
+      signal.removeEventListener("abort", cancel);
+      cancel();
+    }
+  }
   if (!LibreTvNative?.downloadToFile) return null;
   const raw = await LibreTvNative.downloadToFile(url, destPath);
   const parsed = JSON.parse(raw) as { bytes?: number };

@@ -88,6 +88,7 @@ export function Button(props: {
       onPress={props.onPress}
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
+      hoverStyle={variant() === "glass" ? { boxShadow: "inset 0 1px 0 rgba(255,255,255,0.3), 0 4px 16px rgba(0,0,0,0.12)" } : undefined}
       class={`relative flex-row items-center justify-center focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-45 ${
         MOTION_CLASS.controlPress
       } ${shapeClass()} ${VARIANT_CLASSES[variant()]} ${props.class ?? ""}`}
@@ -133,6 +134,7 @@ export function IconButton(props: {
       onPress={props.onPress}
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
+      hoverStyle={variant() === "glass" ? { boxShadow: "inset 0 1px 0 rgba(255,255,255,0.3), 0 4px 16px rgba(0,0,0,0.12)" } : undefined}
       class={`relative items-center justify-center focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-45 ${
         MOTION_CLASS.iconButtonPress
       } ${sz().square} ${radius()} ${VARIANT_CLASSES[variant()]} ${props.class ?? ""}`}

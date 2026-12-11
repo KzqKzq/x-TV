@@ -1,6 +1,6 @@
 import { Text, View, WebView, effect, signal, type WebViewRef } from "nsh";
 import { buildCinemaPlayerHtml } from "../services/playerHtml";
-import { Icon } from "../ui";
+import { Icon, ProgressBar } from "../ui";
 
 export interface PlayerBridgeEvent {
   type: "loaded" | "timeupdate" | "state" | "ended" | "resolution" | "error" | "fullscreen" | "exitFullscreen" | "audio";
@@ -59,6 +59,7 @@ export function PlayerViewport(props: {
 }) {
   let webRef: WebViewRef | null = null;
   const ready = signal(false);
+  const initializationError = signal(false);
   let lastLoadedUrl = "";
 
   const runCmd = (js: string) => {
@@ -144,9 +145,14 @@ export function PlayerViewport(props: {
           html={PLAYER_HTML}
           class="size-full bg-stage"
           onLoad={() => {
+            initializationError.set(false);
             ready.set(true);
             props.onReadyHandle?.(handle);
             loadCurrent();
+          }}
+          onError={() => {
+            initializationError.set(true);
+            ready.set(false);
           }}
           onMessage={(e) => {
             if (!e?.data) return;
@@ -158,6 +164,16 @@ export function PlayerViewport(props: {
             }
           }}
         />
+        <If when={!ready()}>
+          <View class="absolute inset-0 z-10 items-center justify-center gap-3 bg-stage" style={{ pointerEvents: "none" }}>
+            <Text class="text-sm text-stage-foreground/75">
+              {initializationError() ? "播放器初始化失败，请重启应用后重试" : "正在准备播放…"}
+            </Text>
+            <If when={!initializationError()}>
+              <ProgressBar indeterminate value={0} class="w-24" heightClass="h-0.5" />
+            </If>
+          </View>
+        </If>
       </If>
     </View>
   );
