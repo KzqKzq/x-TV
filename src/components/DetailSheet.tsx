@@ -7,7 +7,7 @@ import {
   sources,
 } from "../store";
 import { MOTION_CLASS } from "../motion";
-import { Badge, Button, Dialog, Spinner, Surface, Tab, Tabs } from "../ui";
+import { Badge, Button, Dialog, Spinner, Tab, Tabs } from "../ui";
 import { PosterImage } from "./PosterImage";
 
 /**
@@ -33,7 +33,7 @@ export function DetailSheet() {
   });
 
   return (
-    <Dialog
+    <Dialog solid
       open={Boolean(detailGroup())}
       onClose={closeDetailSheet}
       title={detailGroup()?.title ?? "影片详情"}
@@ -120,7 +120,7 @@ export function DetailSheet() {
             <If
               when={group().sources.length > 0}
               else={
-                <Surface class="items-center py-6">
+                <View class="items-center py-4">
                   <Spinner
                     label={
                       sources().some((s) => s.enabled)
@@ -128,7 +128,7 @@ export function DetailSheet() {
                         : "当前无启用的点播源，请前往设置启用"
                     }
                   />
-                </Surface>
+                </View>
               }
             >
               <View class="gap-3">

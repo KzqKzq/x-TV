@@ -1,3 +1,4 @@
+import { createTravelLens } from "../ui/travelLens";
 import { Text, View, colorScheme, signal } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { Button as BaseButton } from "nsh/base";
@@ -29,6 +30,7 @@ const NAV_ITEMS: Array<{ route: NavRoute; label: string; icon: IconName }> = [
  * global Ctrl+K shortcut capsule, theme switch, and native Windows caption controls.
  */
 export function FloatingNav(props: { onFocusSearch?: () => void }) {
+  const lens = createTravelLens(activeRoute, key => { const item = NAV_ITEMS.find(i => i.route === key); if(item) navigate(item.route); });
   const win = currentWindow();
   const closeHovered = signal(false);
   const isDark = () =>
@@ -48,6 +50,7 @@ export function FloatingNav(props: { onFocusSearch?: () => void }) {
       {/* Center floating Apple Liquid Glass navigation capsule */}
       <View testID="floating-nav-center" class="shrink-0">
         <Tabs
+          lens={lens}
           variant="glass"
           accessibilityLabel="主导航"
         >
@@ -55,6 +58,7 @@ export function FloatingNav(props: { onFocusSearch?: () => void }) {
           const selected = () => activeRoute() === item.route;
           return (
             <Tab
+              onMeasure={bounds => lens.measure(item.route, bounds)}
               tone="glass"
               selected={selected()}
               icon={item.icon}

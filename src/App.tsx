@@ -1,8 +1,12 @@
-import { View, cleanup, colorScheme, computed, effect, keymap } from "nsh";
+import { sceneWgsl, searchSceneVisible } from "./ui/glassScene";
+import { Shader, shadersAvailable, reduceMotion, View, cleanup, colorScheme, computed, effect, keymap } from "nsh";
 import { currentWindow, type WindowMode } from "nsh/desktop";
 import { checkForAppUpdates } from "./services/updater";
 import {
   activeRoute,
+  searchGroups,
+  searchLoading,
+  searchHistory,
   applyThemePreference,
   initStore,
   jumpPreviousLiveChannel,
@@ -27,6 +31,9 @@ import { UpdateModal } from "./components/UpdateModal";
 export function LibreTvRoot() {
   void initStore();
   effect(() => applyThemePreference(settings().themeMode));
+  const showSearchCanvas = computed(() => activeRoute() === "search" && colorScheme() === "light" && shadersAvailable() && !reduceMotion());
+  // Scrollable results and posters need the live captured window behind them.
+  effect(() => searchSceneVisible.set(showSearchCanvas() && !searchLoading() && !searchGroups().length && !searchHistory().length));
   const win = currentWindow();
   const fullscreen = computed(() => win.state()?.mode === "fullScreen");
   let previousMode: WindowMode = "normal";
@@ -85,11 +92,14 @@ export function LibreTvRoot() {
         style={{
           pointerEvents: "none",
           backgroundImage:
-            colorScheme() === "dark"
+            activeRoute() === "settings" ? undefined : colorScheme() === "dark"
               ? "radial-gradient(circle at 22% 0%, rgba(255,255,255,0.10), transparent 42%), radial-gradient(circle at 80% 8%, rgba(255,255,255,0.07), transparent 38%)"
-              : "radial-gradient(circle at 22% 0%, rgba(0,0,0,0.07), transparent 42%), radial-gradient(circle at 80% 8%, rgba(0,0,0,0.05), transparent 38%)",
+              : "radial-gradient(ellipse at 12% 2%, rgba(147,181,215,0.46), transparent 54%), radial-gradient(ellipse at 90% 20%, rgba(178,168,205,0.34), transparent 48%), linear-gradient(124deg, transparent 22%, rgba(110,162,206,0.34) 30%, rgba(91,139,184,0.66) 31%, rgba(241,251,255,0.98) 31.3%, rgba(177,210,232,0.55) 36%, transparent 45%, rgba(162,151,195,0.44) 62%, rgba(246,241,255,0.94) 62.4%, transparent 74%)",
         }}
       />
+      <If when={showSearchCanvas()}>
+        <Shader class="absolute inset-0" style={{ pointerEvents: "none" }} source={sceneWgsl + "fn shade(uv: vec2f) -> vec4f { return vec4f(scene(uv),1.0); }"} />
+      </If>
       {/* Main active route view (fills entire borderless canvas) */}
       <View class="flex-1">
         <If when={activeRoute() === "discover"}>

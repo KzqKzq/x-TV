@@ -7,6 +7,7 @@ import { LiquidGlassBackdrop } from "./LiquidGlass";
 
 /** Styled single-line or multi-line input built on `nsh/base` Input. */
 export function Input(props: {
+  plain?: boolean;
   value: string;
   onChange: (value: string) => void;
   onSubmit?: (text: string) => void;
@@ -29,9 +30,9 @@ export function Input(props: {
     <View
       class={`relative flex-row items-center gap-2 px-3 ${
         props.multiline ? "min-h-20 items-start py-2" : "h-9"
-      } focus-within:border-ring ${MOTION_CLASS.controlHover} ${radius()} ${props.class ?? ""}`}
+      } ${props.plain ? "border border-border bg-background" : ""} focus-within:border-ring ${MOTION_CLASS.controlHover} ${radius()} ${props.class ?? ""}`}
     >
-      <LiquidGlassBackdrop pill={props.pill} radius={10} strength="strong" />
+      <If when={!props.plain}><LiquidGlassBackdrop pill={props.pill} radius={10} strength="strong" /></If>
       <If when={props.leadingIcon}>
         {(name) => (
           <View class={props.multiline ? "pt-1" : ""}>

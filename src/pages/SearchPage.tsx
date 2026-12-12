@@ -1,3 +1,4 @@
+import { createSearchClip } from "../ui/searchClip";
 import { Scroll, Text, View, createMotion, effect } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import {
@@ -18,6 +19,10 @@ import { PosterImage } from "../components/PosterImage";
 
 /** Multi-source aggregated CMS search page with grouped results & instant playback. */
 export function SearchPage() {
+  const historyClip = createSearchClip();
+  effect(() => historyClip.expanded.set(searchHistory().length > 0 && !searchKeyword().trim()));
+  const resultsClip = createSearchClip();
+  effect(() => resultsClip.expanded.set(!searchLoading() && searchGroups().length > 0));
   const pageMotion = createPageMotion();
   const cardMotions = Array.from({ length: 16 }, () =>
     createMotion({ initial: { opacity: 0, translateY: 12 } }),
@@ -74,6 +79,8 @@ export function SearchPage() {
           </View>
 
           {/* Search history chips */}
+          <View class="relative w-full overflow-hidden" style={{ height: historyClip.height() }}>
+          <View class="absolute inset-x-0 top-0" onLayout={e => historyClip.measured.set(e.bounds.size.height)}>
           <If when={searchHistory().length > 0}>
             <View class="flex-row flex-wrap items-center gap-1.5">
               {searchHistory().map((tag) => (
@@ -91,6 +98,8 @@ export function SearchPage() {
               </Button>
             </View>
           </If>
+          </View>
+          </View>
         </View>
 
         {/* Loading skeletons */}
@@ -144,7 +153,8 @@ export function SearchPage() {
             </If>
           }
         >
-          <View class="gap-3">
+          <View class="relative w-full overflow-hidden" style={{ height: resultsClip.height() }}>
+          <View class="absolute inset-x-0 top-0 gap-3" onLayout={e => resultsClip.measured.set(e.bounds.size.height)}>
             <Text class="text-xs text-muted-foreground">
               {`聚合结果 ${searchGroups().length} 部`}
             </Text>
@@ -221,6 +231,7 @@ export function SearchPage() {
                 );
               })}
             </View>
+          </View>
           </View>
         </If>
       </View>

@@ -103,12 +103,12 @@ export function SettingsPage() {
 
         {/* Preferences + Dual Server Sync */}
         <View class="flex-row flex-wrap gap-4">
-          <Surface class="flex-1 min-w-80 gap-4">
+          <Surface plain class="flex-1 min-w-80 gap-4">
             <Text class="text-sm font-semibold text-foreground">外观、播放与网络</Text>
 
             <View class="flex-row items-center justify-between gap-4">
               <Text class="text-xs text-muted-foreground">界面主题模式</Text>
-              <Select
+              <Select plain
                 class="w-48"
                 value={settings().themeMode}
                 items={[
@@ -144,7 +144,7 @@ export function SettingsPage() {
 
             <View class="gap-1.5 pt-1">
               <Text class="text-xs text-muted-foreground">出网 HTTP / SOCKS5 代理（可选）</Text>
-              <Input
+              <Input plain
                 value={settings().upstreamProxy}
                 onChange={(v) => updateSettings({ upstreamProxy: v })}
                 placeholder="例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080"
@@ -154,7 +154,7 @@ export function SettingsPage() {
           </Surface>
 
           {/* Optional LibreTV Server Sync */}
-          <Surface class="flex-1 min-w-80 gap-4">
+          <Surface plain class="flex-1 min-w-80 gap-4">
             <View class="flex-row items-center justify-between">
               <Text class="text-sm font-semibold text-foreground">连接模式与服务端同步</Text>
               <Badge
@@ -169,14 +169,14 @@ export function SettingsPage() {
               onChange={(checked) => updateServerSync({ enabled: checked })}
             />
 
-            <Input
+            <Input plain
               value={serverSync().serverUrl}
               onChange={(v) => updateServerSync({ serverUrl: v })}
               placeholder="自建 LibreTV 地址，如 https://tv.example.com"
               disabled={!serverSync().enabled}
             />
 
-            <Input
+            <Input plain
               value={serverSync().authPassword}
               onChange={(v) => updateServerSync({ authPassword: v })}
               placeholder="访问密码（若服务端配置了 PASSWORD）"
@@ -185,7 +185,7 @@ export function SettingsPage() {
             />
 
             <View class="flex-row items-center gap-2">
-              <Button
+              <Button plain
                 size="sm"
                 pill
                 variant="outline"
@@ -195,7 +195,7 @@ export function SettingsPage() {
               >
                 测试连接
               </Button>
-              <Button
+              <Button plain
                 size="sm"
                 pill
                 variant="primary"
@@ -209,7 +209,7 @@ export function SettingsPage() {
         </View>
 
         {/* Version Details, Auto-Update Policy & Open Source Links */}
-        <Surface>
+        <Surface plain>
           <View testID="settings-about-card" class="gap-4">
           <View class="flex-row flex-wrap items-center gap-2">
             <Text class="text-sm font-semibold text-foreground">软件版本、自动更新与项目信息</Text>
@@ -249,7 +249,7 @@ export function SettingsPage() {
 
               <View class="flex-row flex-wrap items-center gap-2">
                 <If when={Boolean(settings().skippedUpdateVersion)}>
-                  <Button
+                  <Button plain
                     size="xs"
                     pill
                     variant="ghost"
@@ -261,7 +261,7 @@ export function SettingsPage() {
                     清除跳过记录
                   </Button>
                 </If>
-                <Button
+                <Button plain
                   size="sm"
                   pill
                   variant="ghost"
@@ -270,7 +270,7 @@ export function SettingsPage() {
                 >
                   查看 Releases
                 </Button>
-                <Button
+                <Button plain
                   size="sm"
                   pill
                   variant="outline"
@@ -293,7 +293,7 @@ export function SettingsPage() {
                 <Text class="font-mono text-xs text-foreground">{PROJECT_HOMEPAGE}</Text>
               </View>
               <View class="flex-row items-center gap-2">
-                <Button
+                <Button plain
                   size="xs"
                   pill
                   variant="ghost"
@@ -305,7 +305,7 @@ export function SettingsPage() {
                 >
                   复制地址
                 </Button>
-                <Button
+                <Button plain
                   size="xs"
                   pill
                   variant="outline"
@@ -323,7 +323,7 @@ export function SettingsPage() {
                 <Text class="text-xs text-muted-foreground">上游参考项目（LibreSpark/LibreTV）</Text>
                 <Text class="font-mono text-xs text-foreground">{UPSTREAM_HOMEPAGE}</Text>
               </View>
-              <Button
+              <Button plain
                 size="xs"
                 pill
                 variant="ghost"
@@ -338,17 +338,17 @@ export function SettingsPage() {
         </Surface>
 
         {/* Subscription Import (LibreTV / TVBox / Catalog) */}
-        <Surface class="gap-3.5">
+        <Surface plain class="gap-3.5">
           <Text class="text-sm font-semibold text-foreground">导入点播/直播订阅配置</Text>
           <View class="flex-row items-center gap-2.5">
-            <Input
+            <Input plain
               value={subUrlInput()}
               onChange={(v) => subUrlInput.set(v)}
               placeholder="粘贴 LibreTV / TVBox / source-catalog 订阅 JSON URL..."
               clearable
               class="flex-1"
             />
-            <Button
+            <Button plain
               variant="primary"
               pill
               loading={importingSub()}
@@ -358,18 +358,18 @@ export function SettingsPage() {
             </Button>
           </View>
 
-          <Input
+          <Input plain
             value={subJsonInput()}
             onChange={(v) => subJsonInput.set(v)}
             placeholder="或直接粘贴 JSON 文本内容（支持 api_site / sites / lives 格式）..."
             multiline
           />
           <View class="flex-row items-center justify-between">
-            <Button size="sm" pill variant="outline" onPress={handleImportText}>
+            <Button plain size="sm" pill variant="outline" onPress={handleImportText}>
               解析粘贴的 JSON
             </Button>
             <View class="flex-row items-center gap-2">
-              <Button
+              <Button plain
                 size="sm"
                 pill
                 variant="outline"
@@ -381,7 +381,7 @@ export function SettingsPage() {
               >
                 导出本地备份
               </Button>
-              <Button
+              <Button plain
                 size="sm"
                 pill
                 variant="outline"
@@ -397,7 +397,7 @@ export function SettingsPage() {
         </Surface>
 
         {/* VOD Sources Table */}
-        <Surface class="gap-4">
+        <Surface plain class="gap-4">
           <View class="flex-row flex-wrap items-center justify-between gap-3">
             <View class="flex-row items-center gap-2.5">
               <Text class="text-sm font-semibold text-foreground">
@@ -406,7 +406,7 @@ export function SettingsPage() {
             </View>
 
             <View class="flex-row items-center gap-2">
-              <Button
+              <Button plain
                 size="sm"
                 pill
                 variant="outline"
@@ -417,7 +417,7 @@ export function SettingsPage() {
               >
                 批量探活测速
               </Button>
-              <Button
+              <Button plain
                 size="sm"
                 pill
                 variant="ghost"
@@ -426,7 +426,7 @@ export function SettingsPage() {
               >
                 恢复冷却节点
               </Button>
-              <Button
+              <Button plain
                 size="sm"
                 pill
                 variant="primary"
@@ -481,7 +481,7 @@ export function SettingsPage() {
                           }
                           label={healthLabel}
                         />
-                        <Button
+                        <Button plain
                           size="xs"
                           pill
                           variant="ghost"
@@ -501,16 +501,16 @@ export function SettingsPage() {
       </View>
 
       {/* Add Custom Source Modal */}
-      <Dialog
+      <Dialog solid
         open={addSourceOpen()}
         onClose={() => addSourceOpen.set(false)}
         title="添加 Apple CMS 点播源"
         footer={
           <View class="flex-row gap-2">
-            <Button variant="ghost" pill onPress={() => addSourceOpen.set(false)}>
+            <Button plain variant="ghost" pill onPress={() => addSourceOpen.set(false)}>
               取消
             </Button>
-            <Button
+            <Button plain
               variant="primary"
               pill
               onPress={() => {
@@ -531,12 +531,12 @@ export function SettingsPage() {
         }
       >
         <View class="gap-3">
-          <Input
+          <Input plain
             value={newSrcName()}
             onChange={(v) => newSrcName.set(v)}
             placeholder="名称（如：量子备用线路）"
           />
-          <Input
+          <Input plain
             value={newSrcUrl()}
             onChange={(v) => newSrcUrl.set(v)}
             placeholder="CMS 接口 URL（如：https://example.com/api.php/provide/vod）"
@@ -545,13 +545,13 @@ export function SettingsPage() {
       </Dialog>
 
       {/* Export / Import Backup Modal */}
-      <Dialog
+      <Dialog solid
         open={backupModalMode() !== null}
         onClose={() => backupModalMode.set(null)}
         title={backupModalMode() === "export" ? "导出本地数据备份" : "从 JSON 恢复本地数据"}
         footer={
           <If when={backupModalMode() === "import"}>
-            <Button
+            <Button plain
               variant="primary"
               pill
               onPress={() => {
@@ -569,7 +569,7 @@ export function SettingsPage() {
           </If>
         }
       >
-        <Input
+        <Input plain
           value={backupText()}
           onChange={(v) => backupText.set(v)}
           multiline

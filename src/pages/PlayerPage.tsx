@@ -260,7 +260,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
 
               {/* Native Liquid Glass Transport Controls Strip docked below stage */}
               <View class="w-full flex-row justify-center px-3 py-2" style={{ display: props.fullscreen ? "none" : "flex" }}>
-                <GlassSurface testID="player-transport" class="w-full max-w-4xl gap-2.5 px-4 py-3">
+                <GlassSurface strength="clear" testID="player-transport" class="w-full max-w-4xl gap-2.5 px-4 py-3">
                   {/* Seek Scrubber */}
                   <View class="flex-row items-center gap-3">
                     <Text class="w-16 font-mono text-xs text-muted-foreground">

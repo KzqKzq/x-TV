@@ -61,6 +61,7 @@ const SIZE_CLASSES: Record<ButtonSize, { box: string; pill: string; text: string
 
 /** Styled button built on `nsh/base` Button with semantic variants and Liquid Glass pill option. */
 export function Button(props: {
+  plain?: boolean;
   variant?: ButtonVariant;
   size?: ButtonSize;
   pill?: boolean;
@@ -93,7 +94,7 @@ export function Button(props: {
         MOTION_CLASS.controlPress
       } ${shapeClass()} ${VARIANT_CLASSES[variant()]} ${props.class ?? ""}`}
     >
-      <If when={variant() === "glass" || variant() === "default" || variant() === "secondary" || variant() === "outline"}>
+      <If when={!props.plain && (variant() === "glass" || variant() === "default" || variant() === "secondary" || variant() === "outline")}>
         <LiquidGlassBackdrop pill={props.pill || variant() === "glass"} radius={10} />
       </If>
       <If when={props.icon}>

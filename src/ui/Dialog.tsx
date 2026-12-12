@@ -9,6 +9,7 @@ export { AlertDialog };
 /** Floating Apple Liquid Glass modal dialog built on `nsh/base` Dialog. */
 export function Dialog(props: {
   open: boolean;
+  solid?: boolean;
   onClose: () => void;
   title?: string;
   subtitle?: string;
@@ -29,9 +30,9 @@ export function Dialog(props: {
       accessibilityLabel={props.title ?? "对话窗口"}
       backdropClass="bg-stage/25"
       style={{ maxHeight: 640 }}
-      class={`relative m-auto ${props.widthClass ?? "w-[540px]"} overflow-hidden rounded-2xl`}
+      class={`relative m-auto ${props.widthClass ?? "w-[540px]"} overflow-hidden rounded-2xl ${props.solid ? "border border-border bg-card" : ""}`}
     >
-      <LiquidGlassBackdrop radius={16} strength="strong" />
+      <If when={!props.solid}><LiquidGlassBackdrop radius={16} strength="strong" /></If>
       <View testID={props.testID} class="relative gap-4 p-6">
         <If when={props.title}>
           <View class="flex-row items-start justify-between gap-3">

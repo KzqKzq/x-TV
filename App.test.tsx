@@ -560,3 +560,13 @@ test("frameless Liquid Glass window controls highlight visibly on hover", async 
   expect(closeBg).toBeDefined();
   expect(closeBg).not.toBe("#00000000");
 });
+test("selected lens expands while held and settles on release",async()=>{
+ const app=await open("./App.tsx",{width:1240,height:800,platform:"windows"});
+ await app.press("id:nav-tab-search"); await app.wait(1500);
+ const rest=app.layout("id:nav-tab-search")!;
+ await app.touch([{id:1,actions:[{type:"down",target:"id:nav-tab-search"},{type:"pause",duration:300}]}]);
+ const held=app.layout("id:moving-tab-lens")!;
+ expect(held.height>rest.height*1.2).toBe(true);
+ await app.touch([{id:1,actions:[{type:"up"}]}]); await app.wait(1600);
+ expect(app.layout("id:moving-tab-lens")).toBe(null);
+});

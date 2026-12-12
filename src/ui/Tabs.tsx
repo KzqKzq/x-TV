@@ -1,4 +1,5 @@
-import type { JSX, ViewStyle } from "nsh";
+import type { createTravelLens } from "./travelLens";
+import type { Bounds, JSX, ViewStyle } from "nsh";
 import { Text } from "nsh";
 import { Tab as BaseTab, Tabs as BaseTabs } from "nsh/base";
 import { MOTION_CLASS } from "../motion";
@@ -11,6 +12,7 @@ export type TabsVariant = "pill" | "glass" | "underline";
 
 /** Tab bar with native UI-thread sliding spring indicator (`nsh/base` Tabs). */
 export function Tabs(props: {
+  lens?: ReturnType<typeof createTravelLens>;
   variant?: TabsVariant;
   orientation?: "horizontal" | "vertical";
   accessibilityLabel?: string;
@@ -45,9 +47,9 @@ export function Tabs(props: {
       orientation={props.orientation ?? "horizontal"}
       accessibilityLabel={props.accessibilityLabel}
       style={props.style}
-      indicatorStyle={variant() === "glass" ? glassLensStyle() : undefined}
+      indicatorStyle={!props.lens?.frame() && variant() === "glass" ? glassLensStyle() : undefined}
       class={`${rootClass()} ${props.class ?? ""}`}
-      indicatorClass={indicatorClass()}
+      indicatorClass={props.lens?.frame() ? undefined : indicatorClass()}
     >
       {props.children}
     </BaseTabs>
@@ -55,8 +57,11 @@ export function Tabs(props: {
 
   return (
     <If when={variant() === "glass"} else={bar}>
-      <View class="relative rounded-full">
+      <View class="relative rounded-full" ref={props.lens?.ref} onLayout={props.lens?.layout} onTouchStartCapture={props.lens?.down} onTouchMoveCapture={props.lens?.move} onTouchEndCapture={props.lens?.up} onTouchCancelCapture={props.lens?.cancel}>
         <LiquidGlassBackdrop pill />
+        <If when={props.lens?.frame()}>
+          <View testID="moving-tab-lens" class="absolute rounded-full" style={{ ...props.lens?.frame(), pointerEvents: "none" }}><LiquidGlassBackdrop pill strength="clear" /></View>
+        </If>
         {bar}
       </View>
     </If>
@@ -65,6 +70,7 @@ export function Tabs(props: {
 
 /** Individual tab item with spring selection feedback and optional leading icon. */
 export function Tab(props: {
+  onMeasure?: (bounds:Bounds) => void;
   selected: boolean;
   tone?: "solid" | "glass";
   disabled?: boolean;
@@ -78,6 +84,7 @@ export function Tab(props: {
 }) {
   return (
     <BaseTab
+      onLayout={e => props.onMeasure?.(e.bounds)}
       selected={props.selected}
       disabled={props.disabled}
       onPress={props.onPress}

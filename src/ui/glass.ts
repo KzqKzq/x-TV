@@ -15,8 +15,8 @@ export function glassStyle(strength: GlassStrength = "regular", pill = false): V
     strength === "strong"
       ? dark ? 0.72 : 0.85
       : strength === "clear"
-        ? dark ? 0.28 : 0.32
-        : dark ? 0.48 : 0.60;
+        ? dark ? 0.16 : 0.20
+        : dark ? 0.32 : 0.40;
   const blur = strength === "strong" ? 6 : strength === "clear" ? 3 : 4;
 
   if (dark) {

@@ -1,4 +1,5 @@
-import { Shader, View, colorScheme, reduceMotion, shadersAvailable } from "nsh";
+import { sceneWgsl, searchSceneVisible } from "./glassScene";
+import { signal, windowSize, effect, type ViewRef, Shader, View, colorScheme, reduceMotion, shadersAvailable } from "nsh";
 import { glassStyle, type GlassStrength } from "./glass";
 
 /**
@@ -13,8 +14,11 @@ const LIQUID_GLASS = /* wgsl */ `
 struct Uniforms {
   dark: f32,
   radius: f32,
-  maxBevel: f32,
-  refractPx: f32,
+  sceneActive: f32,
+  left: f32,
+  top: f32,
+  viewportW: f32,
+  viewportH: f32,
   tint: f32,
   blur: f32,
 }
@@ -24,9 +28,15 @@ fn rrect(p: vec2f, hs: vec2f, r: f32) -> f32 {
   return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
 
+${sceneWgsl}
 fn sampleSafe(uv: vec2f) -> vec3f {
   // Clamp strictly inside [0, 1] so out-of-bounds taps never return transparent black (0,0,0,0)
-  return sample_backdrop(clamp(uv, vec2f(0.004), vec2f(0.996))).rgb;
+  let texel = sample_backdrop(uv);
+  if (uniforms.sceneActive > 0.5) {
+    let page = (vec2f(uniforms.left, uniforms.top) + uv * nsh.size) / vec2f(uniforms.viewportW, uniforms.viewportH);
+    return mix(scene(page), texel.rgb, texel.a);
+  }
+  return texel.rgb;
 }
 
 fn blur9(uv: vec2f, b: vec2f) -> vec3f {
@@ -59,20 +69,24 @@ fn shade(uv: vec2f) -> vec4f {
   );
   let n = g / max(length(g), 0.0001);
 
-  // Keep refractive rim thin and proportional so pills stay flat and clean in the center
-  let w = max(min(uniforms.maxBevel, minHalf * 0.32), 2.5);
-  let t = clamp(1.0 - depth / w, 0.0, 1.0);
-  // Reference material: bend concentrated in the bevel, with a still, readable center.
-  let edge = pow(t, 4.0);
-
-  // Subtle glass lens pull strictly along the outer edge, clamped inside backdrop bounds
-  let pull = n * (edge * min(uniforms.refractPx, minHalf * 0.25));
-  let uvR = clamp(uv - pull * 0.98 / size, vec2f(0.002), vec2f(0.998));
-  let uvG = clamp(uv - pull / size, vec2f(0.002), vec2f(0.998));
-  let uvB = clamp(uv - pull * 1.02 / size, vec2f(0.002), vec2f(0.998));
-
+  // Port of liquid-glass/engine.ts: radialBend for sheets, height and
+  // magnified local coordinates for controls. All distances are in DIPs.
+  let band = max(1.0, minHalf * 0.70);
+  let into = clamp(depth / band, 0.0, 1.0);
+  let h0 = pow(into, 1.0 / 1.4);
+  let height = sqrt(max(0.0, 1.0 - (1.0-h0)*(1.0-h0)));
+  let t = 1.0 - into;
+  let radial = p / max(length(p), 0.001);
+  let sheet = uniforms.radius < minHalf - 1.0;
+  let direction = select(n, radial, sheet);
+  let bend = direction * select(min(band * 2.5, 34.0), min(nsh.size.x * 0.065, 80.0), sheet) * pow(t, select(3.0, 12.0, sheet));
+  let at = vec2f(0.5) + (uv - vec2f(0.5)) / (1.0 + select(0.095, 0.0, sheet) * height);
   let bo = vec2f(uniforms.blur) / size;
-  var col = vec3f(blur9(uvR, bo).r, blur9(uvG, bo).g, blur9(uvB, bo).b);
+  let coord = at - bend / size;
+  var col = blur9(coord, bo);
+  let split = bend * 0.035 / size;
+  col.r += sampleSafe(coord - split).r - sampleSafe(coord).r;
+  col.b += sampleSafe(coord + split).b - sampleSafe(coord).b;
 
   // Mild vibrancy boost like iOS/macOS glass vibrancy
   let lum = dot(col, vec3f(0.299, 0.587, 0.114));
@@ -88,26 +102,35 @@ fn shade(uv: vec2f) -> vec4f {
   // Razor-thin specular hairline around the glass edge + gentle top gloss
   let light = normalize(vec2f(-0.45, -0.89));
   let facing = dot(n, light);
-  let hairline = smoothstep(1.35, 0.0, depth);
+  let hairline = 1.0 - smoothstep(0.0, 1.35, depth);
   let rimSpec = hairline * (0.24 + 0.56 * max(facing, 0.0) + 0.20 * max(-facing, 0.0));
   let topGloss = (1.0 - uv.y) * (1.0 - uv.y) * 0.05;
 
   var outc = col;
   if (uniforms.dark > 0.5) {
-    outc = outc + vec3f(rimSpec * 0.34 + topGloss);
+    outc = outc + vec3f(rimSpec * 0.58 + topGloss);
   } else {
     // Bright crisp white glass edge, with only a hair-thin definition line so light glass pops on white
     let subtleEdge = hairline * 0.05 * max(-facing, 0.0);
     outc = outc + vec3f(rimSpec * 0.72 + topGloss) - vec3f(subtleEdge);
   }
-  return vec4f(clamp(outc, vec3f(0.0), vec3f(1.0)), cover);
+  // Composite the center over the actual window. A nested Windows surface can
+  // supply an empty backdrop texture; its black RGB must not become opaque.
+  let captured = max(uniforms.sceneActive, sample_backdrop(uv).a);
+  let base = select(vec3f(0.98, 0.99, 1.0), vec3f(0.12), uniforms.dark > 0.5);
+  // Internal reflection along the rounded bevel remains visible on a flat backdrop.
+  let shoulder = sin(3.14159 * t) * t * (1.0 - captured);
+  let reflection = facing * shoulder * select(0.32, 0.18, uniforms.dark > 0.5);
+  let body = mix(base, outc, captured) + vec3f(reflection);
+  let opacity = mix(mix(uniforms.tint * 0.55, 0.92, max(t, hairline)), 1.0, captured);
+  return vec4f(clamp(body + vec3f((1.0 - captured) * rimSpec * 0.3), vec3f(0.0), vec3f(1.0)), cover * opacity);
 }
 `;
 
-const PRESET: Record<GlassStrength, { tint: number; blur: number; refractPx: number; maxBevel: number }> = {
-  regular: { tint: 0.60, blur: 4, refractPx: 8, maxBevel: 7 },
-  strong: { tint: 0.78, blur: 6, refractPx: 12, maxBevel: 10 },
-  clear: { tint: 0.32, blur: 3, refractPx: 8, maxBevel: 6 },
+const PRESET: Record<GlassStrength, { tint: number; blur: number }> = {
+  regular: { tint: 0.28, blur: 1.5 },
+  strong: { tint: 0.62, blur: 4 },
+  clear: { tint: 0.15, blur: 1 },
 };
 
 /**
@@ -119,12 +142,16 @@ export function LiquidGlassBackdrop(props: {
   radius?: number;
   strength?: GlassStrength;
 }) {
+  let node: ViewRef | undefined;
+  const origin = signal<{ x: number; y: number } | null>(null);
+  const measure = async () => {
+    if (!searchSceneVisible() || !node) return;
+    const layout = await node.measure();
+    if (layout) origin.set(layout.pagePosition);
+  };
+  effect(() => { windowSize(); measure(); });
   const preset = () => PRESET[props.strength ?? "regular"];
   const radius = () => (props.pill ? 9999 : (props.radius ?? 16));
-  const shadow = () =>
-    colorScheme() === "dark"
-      ? "0 8px 24px rgba(0,0,0,0.42), 0 1px 2px rgba(0,0,0,0.28)"
-      : "0 4px 18px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.06)";
 
   return (
     <If
@@ -137,17 +164,19 @@ export function LiquidGlassBackdrop(props: {
       }
     >
       <Shader
+        ref={el => { node = el; measure(); }} onLayout={measure}
         source={LIQUID_GLASS}
         class="absolute inset-0"
         uniforms={{
           dark: colorScheme() === "dark" ? 1 : 0,
           radius: radius(),
-          maxBevel: preset().maxBevel,
-          refractPx: preset().refractPx,
+          sceneActive: searchSceneVisible() && origin() ? 1 : 0,
+          left: origin()?.x ?? 0, top: origin()?.y ?? 0,
+          viewportW: Math.max(1, windowSize().width), viewportH: Math.max(1, windowSize().height),
           tint: preset().tint,
           blur: preset().blur,
         }}
-        style={{ borderRadius: radius(), boxShadow: shadow(), pointerEvents: "none" }}
+        style={{ borderRadius: radius(), pointerEvents: "none" }}
       />
     </If>
   );

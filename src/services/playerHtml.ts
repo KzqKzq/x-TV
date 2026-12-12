@@ -57,9 +57,14 @@ export function buildCinemaPlayerHtml(): string {
   @media (prefers-reduced-motion: reduce) { #idle::before { animation: none; } }
   #hud { display: none; position: absolute; bottom: 24px; left: 24px; right: 24px;
     align-items: center; gap: 16px; padding: 16px 20px; border-radius: 20px;
-    background: linear-gradient(135deg,rgba(255,255,255,.1),transparent 60%),rgba(40,40,40,.72);
+    background: linear-gradient(135deg,rgba(255,255,255,.1),transparent 60%),rgba(16,18,22,.48);
     backdrop-filter: blur(6px) saturate(150%); box-shadow: inset 0 1px 0 rgba(255,255,255,.12),0 12px 36px rgba(0,0,0,.22);
     border: 1px solid rgba(255,255,255,.24); border-top-color: rgba(255,255,255,.45); transition: opacity .2s; }
+  @supports (backdrop-filter: url(#hud-lens)) {
+    @media (prefers-reduced-motion: no-preference) {
+      #hud { backdrop-filter: url(#hud-lens) saturate(135%) blur(1px); }
+    }
+  }
   body.fullscreen #hud { display: flex; }
   body.fullscreen.hide-hud #hud { opacity: 0; pointer-events: none; }
   body.fullscreen.hide-hud { cursor: none; }
@@ -72,6 +77,11 @@ export function buildCinemaPlayerHtml(): string {
 </style>
 </head>
 <body>
+<!-- Neutral green leaves the middle still while the bevel displaces video vertically. -->
+<svg width="0" height="0" aria-hidden="true" style="position:absolute"><filter id="hud-lens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+  <feImage preserveAspectRatio="none" href="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'100'%20height%3D'100'%3E%3ClinearGradient%20id%3D'g'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20stop-color%3D'%2380ff80'%2F%3E%3Cstop%20offset%3D'.14'%20stop-color%3D'%23808080'%2F%3E%3Cstop%20offset%3D'.86'%20stop-color%3D'%23808080'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23800080'%2F%3E%3C%2FlinearGradient%3E%3Crect%20width%3D'100'%20height%3D'100'%20fill%3D'url(%23g)'%2F%3E%3C%2Fsvg%3E" result="bevel"/>
+  <feDisplacementMap in="SourceGraphic" in2="bevel" scale="22" xChannelSelector="R" yChannelSelector="G"/>
+</filter></svg>
 <div id="stage">
   <video id="v" playsinline preload="auto" crossorigin="anonymous"></video>
   <div id="idle" role="status" aria-live="polite"><span id="idle-label">正在连接片源…</span></div>

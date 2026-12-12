@@ -6,13 +6,13 @@ import { LiquidGlassBackdrop } from "./LiquidGlass";
 import type { GlassStrength } from "./glass";
 
 /** Shared glass material for content panels as well as floating controls. */
-export function Surface(props: { children?: JSX.Element; class?: string; style?: ViewStyle }) {
+export function Surface(props: { plain?: boolean; children?: JSX.Element; class?: string; style?: ViewStyle }) {
   return (
     <View
       style={props.style}
-      class={`relative rounded-(--radius-lg) p-4 ${props.class ?? ""}`}
+      class={`relative rounded-(--radius-lg) p-4 ${props.plain ? "border border-border bg-card" : ""} ${props.class ?? ""}`}
     >
-      <LiquidGlassBackdrop strength="strong" />
+      <If when={!props.plain}><LiquidGlassBackdrop strength="strong" /></If>
       {props.children}
     </View>
   );
@@ -62,7 +62,7 @@ export function Empty(props: {
   class?: string;
 }) {
   return (
-    <View class={`items-center justify-center gap-3 rounded-(--radius-lg) border border-dashed border-border bg-card p-8 ${props.class ?? ""}`}>
+    <View class={`items-center justify-center gap-3 p-8 ${props.class ?? ""}`}>
       <If when={props.icon}>
         {(name) => (
           <View class="size-10 items-center justify-center rounded-full bg-muted">
