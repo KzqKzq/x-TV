@@ -121,10 +121,10 @@ function mapCmsEntry(entry: CmsListEntry, source: VodSource, latencyMs?: number)
     sourceName: source.name,
     title: (entry.vod_name ?? "未命名影片").trim(),
     originalTitle: entry.vod_en?.trim(),
-    year: entry.vod_year?.trim(),
+    year: entry.vod_year == null ? undefined : String(entry.vod_year).trim(),
     category: entry.type_name?.trim(),
     area: entry.vod_area?.trim(),
-    rating: entry.vod_score?.trim(),
+    rating: entry.vod_score == null ? undefined : String(entry.vod_score).trim(),
     remarks: entry.vod_remarks?.trim(),
     poster: entry.vod_pic?.trim(),
     description: stripHtmlTags(entry.vod_content || entry.vod_blurb),
@@ -159,7 +159,8 @@ export async function searchSingleSource(
   const raw = await nativeHttpGet(url, {}, 9000);
   const latencyMs = Math.max(1, Date.now() - t0);
   const parsed = JSON.parse(raw) as CmsResponse;
-  const list = Array.isArray(parsed.list) ? parsed.list : [];
+  if (!Array.isArray(parsed.list)) throw new Error("无效的片源搜索响应");
+  const list = parsed.list;
   const items = list
     .map((e) => mapCmsEntry(e, source, latencyMs))
     .filter((item) => item.episodes.length > 0 || item.title.length > 0);
@@ -196,6 +197,7 @@ export async function searchAggregated(
   sources: VodSource[],
   keyword: string,
   options?: {
+    retryCooling?: boolean;
     onSourceSuccess?: (sourceId: string, latencyMs: number) => void;
     onSourceFailure?: (sourceId: string) => void;
   },
@@ -204,7 +206,7 @@ export async function searchAggregated(
   if (!q) return [];
   const now = Date.now();
   const active = sources.filter(
-    (s) => s.enabled && (!s.cooldownUntil || s.cooldownUntil <= now),
+    (s) => s.enabled && (options?.retryCooling || !s.cooldownUntil || s.cooldownUntil <= now),
   );
 
   const settled = await Promise.allSettled(

@@ -11,6 +11,7 @@ import {
   searchHistory,
   searchKeyword,
   searchLoading,
+  searchReport,
   sources,
 } from "../store";
 import { MOTION_CLASS, createPageMotion, playStaggerEntrance } from "../motion";
@@ -48,14 +49,18 @@ export function SearchPage() {
           <View class="flex-row items-center justify-between">
             <Text class="text-xl font-bold tracking-tight text-foreground">搜索影片</Text>
             <Text class="font-mono text-xs text-muted-foreground">
-              {`${enabledSourceCount()} 个片源`}
+              {searchReport() || `已启用 ${enabledSourceCount()} 个片源`}
             </Text>
           </View>
 
           <View class="flex-row items-center gap-2.5">
             <Input
               value={searchKeyword()}
-              onChange={(val) => searchKeyword.set(val)}
+              onChange={(val) => {
+                searchReport.set("");
+                if (!val.trim()) void performSearch(val);
+                else searchKeyword.set(val);
+              }}
               onSubmit={(val) => void performSearch(val)}
               placeholder="片名或关键词"
               leadingIcon="search"

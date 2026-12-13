@@ -105,7 +105,7 @@ export function parseSubscriptionPayload(raw: string): ImportedSubscriptionBundl
     throw new Error("未在订阅内容中识别到有效的点播或直播源");
   }
 
-  return { vodSources, iptvSubscriptions, formatLabel };
+  return { vodSources: uniqueSourceIds(vodSources), iptvSubscriptions, formatLabel };
 }
 
 /** Downloads and parses a remote subscription JSON URL. */
@@ -125,6 +125,26 @@ function sanitizeId(raw: string): string {
     raw
       .toLowerCase()
       .replace(/[^a-z0-9_-]+/g, "-")
-      .replace(/^-+|-+$/g, "") || `src-${Date.now().toString(36)}`
+      .replace(/^-+|-+$/g, "") || "src"
   );
+}
+
+// Keep existing IDs stable. Names from non-Latin catalogs can all sanitize
+// to the same key, and even explicitly supplied keys can collide.
+export function uniqueSourceIds(incoming: VodSource[], existing: VodSource[] = []): VodSource[] {
+  const used = new Set(existing.map(s => s.id));
+  const reserved = new Set(incoming.map(s => s.id));
+  return incoming.map(source => {
+    if (source.id && !used.has(source.id)) {
+      used.add(source.id);
+      return source;
+    }
+    let hash = 2166136261;
+    for (const ch of source.baseUrl) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
+    const key = "src-" + (hash >>> 0).toString(36);
+    let id = key;
+    for (let i = 2; used.has(id) || reserved.has(id); i++) id = key + "-" + i;
+    used.add(id);
+    return { ...source, id };
+  });
 }

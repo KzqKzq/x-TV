@@ -44,6 +44,7 @@ import {
 } from "./services/downloader";
 import {
   importSubscriptionFromUrl,
+  uniqueSourceIds,
   parseSubscriptionPayload,
 } from "./services/subscription";
 import { syncWithLibreTvServer } from "./services/serverSync";
@@ -104,6 +105,8 @@ export const heroIndex = signal(0);
 export const searchKeyword = signal("");
 export const searchGroups = signal<AggregatedSearchGroup[]>([]);
 export const searchLoading = signal(false);
+export const searchReport = signal("");
+let searchRequestId = 0;
 export const searchError = signal<string | null>(null);
 export const detailGroup = signal<AggregatedSearchGroup | null>(null);
 
@@ -163,6 +166,29 @@ export async function persistNow(): Promise<void> {
   }
 }
 
+// A shared legacy ID also shared failure counters. Only reset affected sources.
+export function repairSourceIds(state: Partial<PersistedAppState>): boolean {
+  const old = state.sources;
+  if (!Array.isArray(old)) return false;
+  const fixed = uniqueSourceIds(old);
+  const affected = new Set(old.filter((s, i) => s.id !== fixed[i].id).map(s => s.id));
+  if (!affected.size) return false;
+  state.sources = fixed.map((s, i) => affected.has(old[i].id)
+    ? { ...s, health: "unknown", failCount: 0, cooldownUntil: undefined, latencyMs: undefined }
+    : s);
+  const relink = (ref: { sourceId: string; sourceName: string }) => {
+    if (!affected.has(ref.sourceId)) return;
+    const index = old.findIndex(s => s.id === ref.sourceId && s.name === ref.sourceName);
+    if (index >= 0) ref.sourceId = fixed[index].id;
+  };
+  state.history?.forEach(relink);
+  state.downloads?.forEach(task => {
+    relink(task);
+    task.fallbackSources?.forEach(relink);
+  });
+  return true;
+}
+
 export async function initStore(): Promise<void> {
   if (initialized) return;
   initialized = true;
@@ -172,6 +198,7 @@ export async function initStore(): Promise<void> {
     const raw = await Storage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedAppState>;
+      const repaired = repairSourceIds(parsed);
       batch(() => {
         if (Array.isArray(parsed.sources) && parsed.sources.length > 0) {
           sources.set(parsed.sources);
@@ -200,6 +227,7 @@ export async function initStore(): Promise<void> {
         if (parsed.lastLiveChannelId) activeLiveChannelId.set(parsed.lastLiveChannelId);
         if (parsed.previousLiveChannelId) previousLiveChannelId.set(parsed.previousLiveChannelId);
       });
+      if (repaired) schedulePersist();
     }
   } catch {
     // Use defaults cleanly
@@ -287,9 +315,12 @@ function updateSourceHealth(sourceId: string, ok: boolean, latencyMs?: number) {
 }
 
 export async function performSearch(rawKeyword: string): Promise<void> {
+  const request = ++searchRequestId;
+  searchReport.set("");
   const q = rawKeyword.trim();
   searchKeyword.set(rawKeyword);
   if (!q) {
+    searchLoading.set(false);
     searchGroups.set([]);
     searchError.set(null);
     return;
@@ -301,18 +332,33 @@ export async function performSearch(rawKeyword: string): Promise<void> {
   schedulePersist();
 
   searchLoading.set(true);
+  searchGroups.set([]);
   searchError.set(null);
+  const enabled = sources().filter(s => s.enabled);
+  let failed = 0;
   try {
-    const groups = await searchAggregated(sources(), q, {
-      onSourceSuccess: (id, ms) => updateSourceHealth(id, true, ms),
-      onSourceFailure: (id) => updateSourceHealth(id, false),
+    if (!enabled.length) throw new Error("请先在设置中启用片源");
+    const groups = await searchAggregated(enabled, q, {
+      // An explicit search retries enabled sources. Background lookups keep cooldowns.
+      retryCooling: true,
+      onSourceSuccess: (id, ms) => {
+        if (request === searchRequestId) updateSourceHealth(id, true, ms);
+      },
+      onSourceFailure: id => {
+        failed++;
+        if (request === searchRequestId) updateSourceHealth(id, false);
+      },
     });
+    if (request !== searchRequestId) return;
+    const hits = new Set(groups.flatMap(group => group.sources.map(item => item.sourceId))).size;
+    searchReport.set(`已查 ${enabled.length} · 有结果 ${hits} · 失败 ${failed}`);
+    if (failed === enabled.length) throw new Error("所有片源均请求失败，请检查网络或片源地址");
     layoutEase();
     searchGroups.set(groups);
   } catch (err) {
-    searchError.set(err instanceof Error ? err.message : "聚合检索失败");
+    if (request === searchRequestId) searchError.set(err instanceof Error ? err.message : "搜索失败");
   } finally {
-    searchLoading.set(false);
+    if (request === searchRequestId) searchLoading.set(false);
   }
 }
 
@@ -899,7 +945,7 @@ export function addCustomVodSource(name: string, baseUrl: string): void {
     failCount: 0,
   };
   layoutEase();
-  sources.set([src, ...sources()]);
+  sources.set([...uniqueSourceIds([src], sources()), ...sources()]);
   schedulePersist();
 }
 
@@ -913,7 +959,11 @@ function mergeImportedBundle(
   bundle: { vodSources: VodSource[]; iptvSubscriptions: IptvSubscription[]; formatLabel: string },
 ): string {
   const existingUrls = new Set(sources().map((s) => s.baseUrl));
-  const addedVod = bundle.vodSources.filter((s) => !existingUrls.has(s.baseUrl));
+  const addedVod = uniqueSourceIds(bundle.vodSources.filter(s => {
+    if (existingUrls.has(s.baseUrl)) return false;
+    existingUrls.add(s.baseUrl);
+    return true;
+  }), sources());
   const existingIptv = new Set(iptvSubscriptions().map((s) => s.m3uUrl));
   const addedIptv = bundle.iptvSubscriptions.filter((s) => !existingIptv.has(s.m3uUrl));
 
@@ -997,6 +1047,7 @@ export function exportUserBackupJson(): string {
 
 export function importUserBackupJson(raw: string): void {
   const data = JSON.parse(raw) as Partial<PersistedAppState>;
+  repairSourceIds(data);
   batch(() => {
     if (Array.isArray(data.sources) && data.sources.length > 0) sources.set(data.sources);
     if (Array.isArray(data.iptvSubscriptions)) iptvSubscriptions.set(data.iptvSubscriptions);
@@ -1010,6 +1061,8 @@ export function importUserBackupJson(raw: string): void {
 /** Deterministic reset helper for unit/UI tests. */
 export function resetStoreForTest(): void {
   ++discoverRequestId;
+  ++searchRequestId;
+  searchReport.set("");
   posterBackfillAttempted.clear();
   const def = defaultState();
   batch(() => {

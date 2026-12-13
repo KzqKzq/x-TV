@@ -1,3 +1,4 @@
+import { rename, stat, unlink } from "fs/promises";
 import { appInfo, openUrl, signal } from "nsh";
 import * as nshUpdater from "nsh/updater";
 import path from "path";
@@ -246,6 +247,38 @@ export async function checkForAppUpdates(options: { quiet?: boolean } = {}): Pro
   }
 }
 
+let transfer: AbortController | undefined;
+
+export function cancelUpdateDownload() {
+  transfer?.abort();
+}
+
+// The GitHub fallback streams directly to disk, without native progress events.
+async function downloadAsset(url: string, dest: string, total: number) {
+  const controller = new AbortController();
+  transfer = controller;
+  const partial = dest + "." + Date.now() + ".part";
+  const timer = setInterval(async () => {
+    try {
+      const { size } = await stat(partial);
+      if (transfer !== controller || size <= updateDownloadedBytes()) return;
+      updateDownloadedBytes.set(size);
+      if (total > 0) updateDownloadProgress.set(Math.min(99, Math.floor(size * 100 / total)));
+    } catch { /* File is created after the server responds. */ }
+  }, 500);
+  try {
+    const bytes = await nativeDownloadToFile(url, partial, controller.signal);
+    if (bytes === null) return null;
+    if (bytes <= 0 || (total > 0 && bytes !== total)) throw new Error("安装包不完整，请重试");
+    await rename(partial, dest);
+    return bytes;
+  } finally {
+    clearInterval(timer);
+    transfer = undefined;
+    try { await unlink(partial); } catch { /* Already moved or removed. */ }
+  }
+}
+
 /** Downloads the pending update: uses NSH native `downloadUpdate` when available, else downloads release archive to `${dataDir}/updates`. */
 export async function downloadAvailableUpdate(): Promise<void> {
   const upd = availableUpdate();
@@ -279,8 +312,7 @@ export async function downloadAvailableUpdate(): Promise<void> {
           ? process.dataDir
           : ".";
       const dest = path.join(base, "updates", upd.assetName);
-      updateDownloadProgress.set(35);
-      const written = await nativeDownloadToFile(upd.downloadUrl, dest);
+      const written = await downloadAsset(upd.downloadUrl, dest, upd.assetSize ?? 0);
       if (written !== null) {
         updateDownloadedBytes.set(written);
         updateTotalBytes.set(written);
@@ -295,6 +327,7 @@ export async function downloadAvailableUpdate(): Promise<void> {
     updateModalOpen.set(false);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "下载更新失败";
+    if (msg.includes("下载已取消")) return;
     updateError.set(msg);
     showToast(`下载更新失败：${msg}`, { tone: "error" });
   } finally {

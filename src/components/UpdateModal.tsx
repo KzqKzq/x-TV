@@ -3,6 +3,8 @@ import {
   applyUpdateAndRestart,
   applyUpdateOnQuit,
   availableUpdate,
+  cancelUpdateDownload,
+  updateDownloadedBytes,
   downloadAvailableUpdate,
   getAppVersion,
   openUpdateReleasePage,
@@ -49,8 +51,13 @@ export function UpdateModal() {
             <If when={updateDownloading()}>
               <View class="flex-row items-center gap-3">
                 <ProgressBar class="flex-1" value={updateDownloadProgress()} indeterminate={!updateDownloadProgress()} />
-                <If when={updateDownloadProgress() > 0}>
-                  <Text class="text-xs text-muted-foreground">{`${updateDownloadProgress()}%`}</Text>
+                <If when={updateDownloadedBytes() > 0}>
+                  <Text class="text-xs text-muted-foreground">
+                    {updateDownloadProgress() > 0 ? `${updateDownloadProgress()}%` : formatSize(updateDownloadedBytes())}
+                  </Text>
+                </If>
+                <If when={upd().mode === "github-release"}>
+                  <Button pill size="sm" onPress={cancelUpdateDownload}>取消</Button>
                 </If>
               </View>
             </If>

@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 import { parsePlayUrlEpisodes, groupSearchResults } from "./src/services/cms";
 import { parseM3uPlaylist, parseXmltvEpg, exportChannelsToM3u } from "./src/services/live";
 import { parseSubscriptionPayload } from "./src/services/subscription";
-import { resetStoreForTest } from "./src/store";
+import { repairSourceIds, resetStoreForTest } from "./src/store";
 import { groupDownloadCollections } from "./src/pages/DownloadsPage";
 import {
   compareSemver,
@@ -171,9 +171,12 @@ test("Discover poster grid stretches elastically across rows and FloatingNav sta
     },
   });
   await app960.waitFor("id:floating-nav-center");
+  await app960.press("id:nav-tab-settings");
+  await app960.press("id:settings-tab-about");
+  expect(app960.texts().includes("Ctrl+K")).toBe(false);
   const nav960 = app960.layout("id:floating-nav-center")!;
   const search960 = app960.layout("id:nav-quick-search")!;
-  expect(nav960.x + nav960.width).toBeLessThanOrEqual(search960.x);
+  expect(nav960.x + nav960.width + 8).toBeLessThanOrEqual(search960.x);
 
   // At 1240px default width, FloatingNav center capsule should be centered in the window
   const app1240 = await open("./App.tsx", {
@@ -187,6 +190,7 @@ test("Discover poster grid stretches elastically across rows and FloatingNav sta
     },
   });
   await app1240.waitFor("id:floating-nav-center");
+  expect(app1240.texts()).toContain("Ctrl+K");
   const nav1240 = app1240.layout("id:floating-nav-center")!;
   const navMid = nav1240.x + nav1240.width / 2;
   expect(Math.abs(navMid - 620)).toBeLessThan(4);
@@ -584,4 +588,38 @@ test("selected lens expands while held and settles on release",async()=>{
  expect(held.height>rest.height*1.2).toBe(true);
  await app.touch([{id:1,actions:[{type:"up"}]}]); await app.wait(1600);
  expect(app.layout("id:moving-tab-lens")).toBe(null);
+});
+
+test("Imported CMS sources keep independent IDs, cooldowns and results", async () => {
+  resetStoreForTest();
+  const catalog = Array.from({ length: 51 }, (_, i) => ({
+    key: "同名", name: "线路" + i, api: "https://example.test/" + i,
+  }));
+  const imported = parseSubscriptionPayload(JSON.stringify({ sites: catalog })).vodSources;
+  expect(new Set(imported.map(s => s.id)).size).toBe(51);
+  const legacy = imported.map((s, i) => ({
+    ...s, id: i < 41 ? "shared" : s.id, failCount: 12, cooldownUntil: Date.now() + 900000,
+  }));
+  const state = { sources: legacy };
+  expect(repairSourceIds(state)).toBe(true);
+  expect(state.sources.filter(s => !s.cooldownUntil).length).toBe(41);
+  expect(repairSourceIds(state)).toBe(false);
+  const requests = new Set<string>();
+  const app = await open("./App.tsx", {
+    width: 960, height: 640, platform: "windows",
+    storage: { "libretv.desktop.state.v1": JSON.stringify({ sources: legacy, settings: { autoCheckUpdates: false } }) },
+    modules: { "libretv-native": {
+      "LibreTvNative.httpGet": (url: string) => {
+        if (!url.startsWith("https://example.test/")) return "{}";
+        requests.add(url);
+        return JSON.stringify({ list: [{ vod_id: 1, vod_name: "黑球", vod_year: 2026, vod_score: 8 }] });
+      },
+    } },
+  });
+  await app.press("id:nav-tab-search");
+  await app.type("id:search-input", "黑球");
+  await app.press("id:search-submit-btn");
+  await app.waitFor("text:已查 51 · 有结果 51 · 失败 0");
+  expect(requests.size).toBe(51);
+  expect(app.texts()).toContain("51 源");
 });

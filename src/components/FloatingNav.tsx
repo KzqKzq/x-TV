@@ -1,6 +1,6 @@
 import { glassHover, glassPressed } from "../ui/glass";
 import { createTravelLens } from "../ui/travelLens";
-import { Text, View, colorScheme, signal } from "nsh";
+import { Text, View, colorScheme, signal, windowSize } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { Button as BaseButton } from "nsh/base";
 import type { NavRoute } from "../types";
@@ -33,6 +33,7 @@ const NAV_ITEMS: Array<{ route: NavRoute; label: string; icon: IconName }> = [
 export function FloatingNav(props: { onFocusSearch?: () => void }) {
   const lens = createTravelLens(activeRoute, key => { const item = NAV_ITEMS.find(i => i.route === key); if(item) navigate(item.route); });
   const win = currentWindow();
+  const compact = () => windowSize().width < 1100;
   const closeHovered = signal(false);
   const isDark = () =>
     settings().themeMode === "dark" ||
@@ -107,7 +108,7 @@ export function FloatingNav(props: { onFocusSearch?: () => void }) {
       <View
         desktop={{ windowDrag: true }}
         class="h-full flex-1 flex-row items-center justify-end"
-        style={{ paddingRight: win.titleBar().right }}
+        style={{ minWidth: (compact() ? 192 : 244) + win.titleBar().right, paddingRight: win.titleBar().right }}
       >
         <View class="shrink-0 flex-row items-center gap-2">
           <BaseButton
@@ -119,11 +120,13 @@ export function FloatingNav(props: { onFocusSearch?: () => void }) {
               navigate("search");
               props.onFocusSearch?.();
             }}
-            class={`relative h-9 flex-row items-center gap-1.5 rounded-full px-3 ${MOTION_CLASS.controlPress}`}
+            class={`relative h-9 flex-row items-center rounded-full ${compact() ? "w-9 justify-center" : "gap-1.5 px-3"} ${MOTION_CLASS.controlPress}`}
           >
             <LiquidGlassBackdrop pill />
-            <Icon name="search" size={13} color="foreground" />
-            <Text class="font-mono text-xs text-foreground/80">Ctrl+K</Text>
+            <Icon name="search" size={compact() ? 16 : 13} color="foreground" />
+            <If when={!compact()}>
+              <Text class="font-mono text-xs text-foreground/80">Ctrl+K</Text>
+            </If>
           </BaseButton>
 
           <IconButton
