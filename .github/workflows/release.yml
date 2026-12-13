@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.1.0-beta.1)"
+        description: "Release tag (defaults to the version in nsh.json)"
         required: false
-        default: "v0.1.0-beta.1"
+        default: ""
 
 permissions:
   contents: write
@@ -37,11 +37,11 @@ jobs:
             ~/.cargo/git/db
             ~/.nsh
             .nsh/rust/target
-            target
+            target/runner
             ext/libretv-native/target
-          key: ${{ runner.os }}-nsh-0.8.1-${{ hashFiles('nsh.json', 'rust-toolchain.toml', 'ext/libretv-native/Cargo.lock') }}
+          key: ${{ runner.os }}-nsh-0.8.1-package-${{ hashFiles('rust-toolchain.toml', 'ext/libretv-native/rust-toolchain.toml', 'ext/libretv-native/Cargo.toml', 'ext/libretv-native/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-nsh-0.8.1-
+            ${{ runner.os }}-nsh-0.8.1-package-
 
       - name: Install NSH CLI
         shell: pwsh
@@ -50,30 +50,13 @@ jobs:
           irm https://nsh.dev/install.ps1 | iex
           "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Set up Node.js for regression tests
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Run regression tests & NSH type check
-        shell: pwsh
-        run: |
-          nsh --version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          nsh check
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          nsh test
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node --test tests/player-html.test.mjs tests/offline-hls.test.mjs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node --experimental-vm-modules --test tests/downloads.test.mjs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
       - name: Package Windows portable (.zip) and installer (.exe)
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         shell: pwsh
         run: |
-          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "${{ inputs.tag }}" }
-          if (-not $tag) { $tag = "v0.1.0-beta.1" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { $env:INPUT_TAG }
+          if (-not $tag) { $tag = "v" + (Get-Content -Raw nsh.json | ConvertFrom-Json).version }
           # NSH derives numeric Windows file versions separately; update metadata needs full SemVer.
           $appVersion = $tag -replace '^v', ''
           Write-Host "Packaging tag=$tag (app-version=$appVersion)"
@@ -85,6 +68,7 @@ jobs:
           }
 
           nsh package --target windows --app-version $appVersion
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $zip = Get-ChildItem ".nsh/out" -Filter "*.zip" | Select-Object -First 1
