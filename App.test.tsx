@@ -85,7 +85,7 @@ test("renders Discover monochrome Liquid Glass shell and navigates all tabs", as
 
   // Navigate to Search via floating pill tab
   await app.press("id:nav-tab-search");
-  await app.waitFor("text:全网片源聚合搜索");
+  await app.waitFor("text:搜索影片");
 
   // Navigate to Live IPTV & check channel list + zapping controls
   await app.press("id:nav-tab-live");
@@ -104,8 +104,18 @@ test("renders Discover monochrome Liquid Glass shell and navigates all tabs", as
 
   // Navigate to Settings & open source creation dialog
   await app.press("id:nav-tab-settings");
-  await app.waitFor("text:设置与片源管理");
+  await app.waitFor("text:主题");
+  expect(app.shows("id:settings-sources-container")).toBe(false);
+  await app.press("id:settings-tab-network");
+  await app.waitFor("id:settings-sync");
+  await app.press("id:settings-tab-data");
+  await app.waitFor("text:导入订阅");
+  await app.press("id:settings-tab-sources");
   expect(app.texts()).toContain("非凡影视");
+  expect(app.texts().includes("移除")).toBe(false);
+  await app.press("id:settings-manage");
+  expect(app.texts()).toContain("移除");
+  await app.press("id:settings-manage");
   await app.waitFor("id:settings-sources-container");
   const sourcesBox = app.layout("id:settings-sources-container")!;
   expect(sourcesBox.height).toBeGreaterThan(100);
@@ -512,7 +522,10 @@ test("in-app updater compares semver, auto-pops modal on startup, supports skip 
   await app.clock!.runFor(1600);
   await app.waitFor("id:update-modal");
   expect(app.texts()).toContain("发现新版本");
-  expect(app.texts()).toContain("最新版本 v9.9.0");
+  expect(app.texts().join(" ")).toContain("v9.9.0");
+  expect(app.shows("id:update-skip-btn")).toBe(false);
+  await app.press("id:update-details");
+  await app.waitFor("id:update-skip-btn");
 
   // Skipping this version dismisses the popup and persists skippedUpdateVersion
   await app.press("id:update-skip-btn");
@@ -522,16 +535,18 @@ test("in-app updater compares semver, auto-pops modal on startup, supports skip 
 
   // Manual check in Settings re-opens the update popup even if version was skipped
   await app.press("id:nav-tab-settings");
+  await app.waitFor("text:启动时检查更新");
+  await app.press("id:settings-tab-about");
   await app.waitFor("id:settings-about-card");
   const ver = getAppVersion();
-  expect(app.texts()).toContain("软件版本、自动更新与项目信息");
+  expect(app.texts()).toContain("x-TV");
   expect(app.texts()).toContain(`v${ver.version} (Build ${ver.build})`);
-  expect(app.texts()).toContain("版本更新与自动弹窗策略");
-  expect(app.texts()).toContain("https://github.com/KzqKzq/x-TV");
-  expect(app.texts()).toContain("https://github.com/LibreSpark/LibreTV");
+  await app.waitFor("id:settings-open-repo-btn");
+  expect(app.texts()).toContain("致谢 LibreTV");
   await app.waitFor("id:settings-check-update-btn");
   await app.press("id:settings-check-update-btn");
   await app.waitFor("id:update-modal");
+  expect(app.shows("id:update-skip-btn")).toBe(false);
 });
 
 test("frameless Liquid Glass window controls highlight visibly on hover", async () => {

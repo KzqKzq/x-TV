@@ -52,8 +52,8 @@ export function glassStyle(strength: GlassStrength = "regular", pill = false): V
     boxShadow: [
       "inset 0 1px 0 rgba(255,255,255,0.9)",
       "inset 0 -1px 0 rgba(0,0,0,0.04)",
-      "0 16.5px 36px rgba(0,0,0,0.08)",
-      "0 26.4px 55.9px rgba(0,0,0,0.08)",
+      "0 3px 10px rgba(0,0,0,0.07)",
+      "0 1px 2px rgba(0,0,0,0.04)",
     ].join(", "),
     ...(pill ? { borderRadius: 9999 } : {}),
   };
@@ -64,15 +64,46 @@ export function glassLensStyle(): ViewStyle {
   const dark = colorScheme() === "dark";
   return dark
     ? {
+        ...controlGlass("tinted"),
         backgroundColor: "rgba(255,255,255,0.12)",
         borderWidth: 1,
         borderColor: "rgba(255,255,255,0.4)",
         boxShadow: "inset 0 1px 0 rgba(255,255,255,0.18), 0 3px 10px rgba(0,0,0,0.22)",
       }
     : {
+        ...controlGlass(),
         backgroundColor: "rgba(255,255,255,0.75)",
         borderWidth: 1,
         borderColor: "rgba(255,255,255,1)",
         boxShadow: "0 2px 8px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.05)",
       };
 }
+
+// Keep semantic fills below the reflection. Native parts and long lists can
+// share this material without allocating a backdrop texture for each item.
+export function controlGlass(tone: "clear" | "tinted" | "field" = "clear"): ViewStyle {
+  const dark = colorScheme() === "dark";
+  const tinted = tone === "tinted";
+  const shine = dark || tinted ? 0.19 : 0.68;
+  return {
+    ...(tinted ? {} : {
+      backgroundColor: dark
+        ? tone === "field" ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.06)"
+        : tone === "field" ? "rgba(100,114,136,0.12)" : "rgba(255,255,255,0.38)",
+    }),
+    backgroundImage: `linear-gradient(155deg, rgba(255,255,255,${shine}), rgba(255,255,255,0.01) 52%, rgba(255,255,255,0.09))`,
+    boxShadow: dark || tinted
+      ? "inset 0 1px 0 rgba(255,255,255,0.35), inset 0 -1px 0 rgba(255,255,255,0.12), 0 2px 5px rgba(0,0,0,0.16)"
+      : "inset 0 1px 0 rgba(255,255,255,0.95), inset 0 -1px 0 rgba(30,40,60,0.09), 0 2px 5px rgba(30,40,60,0.08)",
+  };
+}
+
+export const glassHover: ViewStyle = {
+  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.65), inset 0 -1px 0 rgba(140,150,165,0.24), 0 3px 9px rgba(0,0,0,0.15)",
+};
+export const glassPressed: ViewStyle = {
+  boxShadow: "inset 0 2px 4px rgba(0,0,0,0.18), inset 0 -1px 0 rgba(255,255,255,0.42)",
+};
+export const glassRail: ViewStyle = {
+  boxShadow: "inset 0 1px 2px rgba(0,0,0,0.22), inset 0 -1px 0 rgba(255,255,255,0.24)",
+};

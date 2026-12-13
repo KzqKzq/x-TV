@@ -124,7 +124,7 @@ export function DetailSheet() {
                   <Spinner
                     label={
                       sources().some((s) => s.enabled)
-                        ? "正在并发查询已启用片源线路..."
+                        ? "正在查找片源…"
                         : "当前无启用的点播源，请前往设置启用"
                     }
                   />
@@ -132,7 +132,7 @@ export function DetailSheet() {
               }
             >
               <View class="gap-3">
-                <Text class="text-xs font-semibold text-foreground">选择线路片源</Text>
+                <Text class="text-xs font-semibold text-foreground">选择片源</Text>
 
                 <Scroll horizontal class="w-full" scrollbar={false}>
                   <Tabs variant="pill">

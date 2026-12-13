@@ -187,9 +187,8 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
           <View class="flex-1 items-center justify-center p-8">
             <Empty
               icon="play"
-              title="当前没有正在播映的影片"
-              description="从探索推荐或聚合搜索任选影片，即可进入无边框沉浸影院播放器。"
-              actionLabel="前往探索片库"
+              title="暂无播放"
+              actionLabel="去探索"
               onAction={() => navigate("discover")}
             />
           </View>
@@ -492,7 +491,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                         loading={testingSpeeds()}
                         onPress={() => void runCrossSourceSpeedTest()}
                       >
-                        测试各备用片源延迟
+                        片源测速
                       </Button>
 
                       <View class="gap-2">
@@ -525,7 +524,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                                 disabled={isCurrent()}
                                 onPress={() => void switchPlayerSource(alt, currentSec())}
                               >
-                                {isCurrent() ? "播放中" : "带进度无缝切换"}
+                                {isCurrent() ? "播放中" : "切换"}
                               </Button>
                             </Surface>
                           );
@@ -539,7 +538,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                     <View class="gap-4">
                       <Switch
                         checked={currentMarkers().autoSkip}
-                        label="播放时自动跳过片头/片尾"
+                        label="自动跳过片头片尾"
                         onChange={(checked) => saveSkipMarkers(sess().title, { autoSkip: checked })}
                       />
 
@@ -568,7 +567,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                             showToast("已将当前时间设为片头结束点", { tone: "success" });
                           }}
                         >
-                          将当前进度设为片头点
+                          使用当前进度
                         </Button>
                       </Surface>
 
@@ -597,7 +596,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                             showToast("已将当前时间设为片尾跳过点", { tone: "success" });
                           }}
                         >
-                          将当前进度设为片尾点
+                          使用当前进度
                         </Button>
                       </Surface>
                     </View>

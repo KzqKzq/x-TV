@@ -109,7 +109,6 @@ export function HistoryPage() {
             <Empty
               icon="history"
               title="暂无观看记录"
-              description="开始观看任何影视作品后，客户端会自动保存精确到秒的断点进度。"
               actionLabel="去发现好片"
               onAction={() => navigate("discover")}
             />

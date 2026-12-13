@@ -119,10 +119,11 @@ fn shade(uv: vec2f) -> vec4f {
   let captured = max(uniforms.sceneActive, sample_backdrop(uv).a);
   let base = select(vec3f(0.98, 0.99, 1.0), vec3f(0.12), uniforms.dark > 0.5);
   // Internal reflection along the rounded bevel remains visible on a flat backdrop.
-  let shoulder = sin(3.14159 * t) * t * (1.0 - captured);
-  let reflection = facing * shoulder * select(0.32, 0.18, uniforms.dark > 0.5);
+  let rim = 1.0 - smoothstep(0.0, min(4.0, band), depth);
+  let shoulder = sin(3.14159 * rim) * rim * (1.0 - captured);
+  let reflection = facing * shoulder * select(0.19, 0.14, uniforms.dark > 0.5);
   let body = mix(base, outc, captured) + vec3f(reflection);
-  let opacity = mix(mix(uniforms.tint * 0.55, 0.92, max(t, hairline)), 1.0, captured);
+  let opacity = mix(mix(uniforms.tint * 0.55, 0.92, max(rim, hairline)), 1.0, captured);
   return vec4f(clamp(body + vec3f((1.0 - captured) * rimSpec * 0.3), vec3f(0.0), vec3f(1.0)), cover * opacity);
 }
 `;
@@ -141,6 +142,7 @@ export function LiquidGlassBackdrop(props: {
   pill?: boolean;
   radius?: number;
   strength?: GlassStrength;
+  tinted?: boolean;
 }) {
   let node: ViewRef | undefined;
   const origin = signal<{ x: number; y: number } | null>(null);
@@ -150,6 +152,8 @@ export function LiquidGlassBackdrop(props: {
     if (layout) origin.set(layout.pagePosition);
   };
   effect(() => { windowSize(); measure(); });
+  // Let the semantic button color show through the clear optical layer.
+  const opacity = () => props.tinted ? 0.18 : 1;
   const preset = () => PRESET[props.strength ?? "regular"];
   const radius = () => (props.pill ? 9999 : (props.radius ?? 16));
 
@@ -159,7 +163,7 @@ export function LiquidGlassBackdrop(props: {
       else={
         <View
           class="absolute inset-0"
-          style={{ ...glassStyle(props.strength ?? "regular", props.pill), borderRadius: radius(), pointerEvents: "none" }}
+          style={{ ...glassStyle(props.strength ?? "regular", props.pill), borderRadius: radius(), opacity: opacity(), pointerEvents: "none" }}
         />
       }
     >
@@ -176,7 +180,7 @@ export function LiquidGlassBackdrop(props: {
           tint: preset().tint,
           blur: preset().blur,
         }}
-        style={{ borderRadius: radius(), pointerEvents: "none" }}
+        style={{ borderRadius: radius(), opacity: opacity(), pointerEvents: "none" }}
       />
     </If>
   );

@@ -68,8 +68,25 @@ export function buildCinemaPlayerHtml(): string {
   body.fullscreen #hud { display: flex; }
   body.fullscreen.hide-hud #hud { opacity: 0; pointer-events: none; }
   body.fullscreen.hide-hud { cursor: none; }
-  #hud button { border: 1px solid rgba(255,255,255,.25); border-radius: 12px;
-    padding: 10px 16px; background: rgba(255,255,255,.1); color: #fff; font: inherit; cursor: pointer; }
+  #hud button { border: 1px solid rgba(255,255,255,.22); border-radius: 999px;
+    padding: 10px 16px; color: #fff; font: inherit; cursor: pointer;
+    background: linear-gradient(155deg,rgba(255,255,255,.2),transparent 55%,rgba(255,255,255,.08)),rgba(0,0,0,.22);
+    box-shadow: inset 0 1px rgba(255,255,255,.4),0 2px 6px rgba(0,0,0,.2); }
+  #hud button:hover { background-color: rgba(255,255,255,.12); }
+  #hud button:active { box-shadow: inset 0 2px 5px rgba(0,0,0,.32); }
+  #hud input[type=range] { appearance: none; height: 24px; background: transparent; cursor: pointer; }
+  #hud input::-webkit-slider-runnable-track { height: 6px; border-radius: 99px;
+    background: linear-gradient(to right,#fff var(--fill),rgba(255,255,255,.22) var(--fill));
+    box-shadow: inset 0 1px 2px rgba(0,0,0,.2),0 1px rgba(255,255,255,.24); }
+  #hud input::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px;
+    margin-top: -5px; border-radius: 50%; border: 1px solid white;
+    background: linear-gradient(145deg,#fff,rgba(255,255,255,.7)); backdrop-filter: blur(3px);
+    box-shadow: inset 0 1px white,0 2px 6px rgba(0,0,0,.4); }
+  #hud input:active::-webkit-slider-thumb { transform: scale(1.2); }
+  @media (prefers-reduced-motion: no-preference) {
+    #hud button { transition: background-color .15s, box-shadow .15s; }
+    #hud input::-webkit-slider-thumb { transition: transform .16s ease-out; }
+  }
   #hud button:focus-visible, #hud input:focus-visible { outline: 2px solid white; outline-offset: 3px; }
   #seek { flex: 1; min-width: 60px; accent-color: white; }
   #clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -160,6 +177,8 @@ export function buildCinemaPlayerHtml(): string {
     seek.value = video.currentTime || 0;
     clock.textContent = live ? "直播" : time(video.currentTime) + " / " + time(video.duration);
     audioSlider.value = video.muted ? 0 : video.volume;
+    seek.style.setProperty("--fill", (seek.max > 0 ? 100 * seek.value / seek.max : 0) + "%");
+    audioSlider.style.setProperty("--fill", 100 * audioSlider.value + "%");
   }
   function showHud() {
     document.body.classList.remove("hide-hud");

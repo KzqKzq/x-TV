@@ -1,4 +1,4 @@
-import { Scroll, Text, View } from "nsh";
+import { effect, signal, Scroll, Text, View } from "nsh";
 import {
   applyUpdateAndRestart,
   applyUpdateOnQuit,
@@ -8,186 +8,98 @@ import {
   openUpdateReleasePage,
   skipThisUpdateVersion,
   updateDownloadProgress,
-  updateDownloadedBytes,
   updateDownloading,
   updateError,
   updateModalOpen,
   updateReadyToInstall,
   updateSavedFilePath,
-  updateTotalBytes,
 } from "../services/updater";
-import { Badge, Button, Dialog, Icon, ProgressBar, Surface } from "../ui";
+import { Button, Dialog, ProgressBar } from "../ui";
 
 function formatSize(bytes: number): string {
   if (bytes <= 0) return "";
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** Automatic Apple Liquid Glass in-app software update dialog. */
 export function UpdateModal() {
-  const currentVersion = () => getAppVersion().version;
+  const expanded = signal(false);
+  const close = () => updateModalOpen.set(false);
+  effect(() => {
+    if (!updateModalOpen()) expanded.set(false);
+  });
 
   return (
     <Dialog
+      solid
       open={updateModalOpen() && Boolean(availableUpdate())}
-      onClose={() => {
-        if (!updateDownloading()) updateModalOpen.set(false);
-      }}
-      widthClass="w-[560px]"
+      onClose={() => { if (!updateDownloading()) close(); }}
+      dismissible={!updateDownloading()}
+      widthClass="w-[440px]"
       testID="update-modal"
-      title="发现新版本"
-      subtitle={`v${currentVersion()} → ${availableUpdate()?.tagName ?? ""}`}
+      title={updateReadyToInstall() ? "可以安装了" : updateSavedFilePath() ? "已保存安装包" : updateDownloading() ? "正在下载" : "发现新版本"}
+      subtitle={[
+        `x-TV ${availableUpdate()?.tagName ?? ""}`,
+        availableUpdate()?.prerelease ? "测试版" : "",
+        formatSize(availableUpdate()?.assetSize ?? 0),
+      ].filter(Boolean).join("  ·  ")}
     >
       <If when={availableUpdate()}>
         {(upd) => (
           <View class="gap-4">
-            <View class="flex-row flex-wrap items-center gap-2">
-              <Badge variant="primary" label={`最新版本 ${upd().tagName}`} />
-              <Badge
-                variant={upd().prerelease ? "warning" : "success"}
-                label={upd().prerelease ? "测试版" : "正式版"}
-              />
-              <If when={upd().assetName}>
-                {(name) => <Badge label={name()} />}
-              </If>
-              <If when={upd().assetSize}>
-                {(sz) => <Badge label={formatSize(sz())} />}
-              </If>
-            </View>
-
-            {/* Release changelog */}
-            <Surface class="p-3.5 gap-2">
-              <View class="flex-row items-center gap-1.5">
-                <Icon name="activity" size={14} color="muted-foreground" />
-                <Text class="text-xs font-semibold text-foreground">更新说明</Text>
+            <If when={updateDownloading()}>
+              <View class="flex-row items-center gap-3">
+                <ProgressBar class="flex-1" value={updateDownloadProgress()} indeterminate={!updateDownloadProgress()} />
+                <If when={updateDownloadProgress() > 0}>
+                  <Text class="text-xs text-muted-foreground">{`${updateDownloadProgress()}%`}</Text>
+                </If>
               </View>
-              <Scroll class="max-h-44">
-                <Text class="text-xs leading-relaxed text-foreground/85">{upd().notes}</Text>
-              </Scroll>
-            </Surface>
-
-            {/* Live download progress */}
-            <If when={updateDownloading() || updateReadyToInstall() || Boolean(updateSavedFilePath())}>
-              <View class="gap-1.5">
-                <View class="flex-row items-center justify-between">
-                  <Text class="text-xs text-muted-foreground">
-                    {updateReadyToInstall()
-                      ? "更新包已完成校验，可随时安装重启"
-                      : updateSavedFilePath()
-                        ? `已保存更新包：${updateSavedFilePath()}`
-                        : `正在下载更新... ${updateDownloadProgress()}%`}
-                  </Text>
-                  <If when={updateTotalBytes() > 0 || updateDownloadedBytes() > 0}>
-                    <Text class="font-mono text-xs text-muted-foreground">
-                      {updateTotalBytes() > 0
-                        ? `${formatSize(updateDownloadedBytes())} / ${formatSize(updateTotalBytes())}`
-                        : formatSize(updateDownloadedBytes())}
-                    </Text>
+            </If>
+            <If when={updateError()}>
+              {(err) => <Text class="text-xs text-destructive">{err()}</Text>}
+            </If>
+            <If when={!updateDownloading()}>
+              <If when={expanded()}>
+                <Scroll class="max-h-44">
+                  <View class="gap-2">
+                    <Text class="text-sm leading-relaxed text-foreground">{upd().notes}</Text>
+                    <Text class="text-xs text-muted-foreground">{`当前版本 v${getAppVersion().version}`}</Text>
+                    <If when={upd().assetName}>
+                      {(name) => <Text class="text-xs text-muted-foreground">{name()}</Text>}
+                    </If>
+                  </View>
+                </Scroll>
+                <View class="flex-row gap-2">
+                  <Button size="sm" pill variant="ghost" icon="externalLink" onPress={() => void openUpdateReleasePage()}>发布页</Button>
+                  <If when={!updateReadyToInstall() && !updateSavedFilePath()}>
+                    <Button size="sm" pill variant="ghost" testID="update-skip-btn" onPress={skipThisUpdateVersion}>跳过此版本</Button>
                   </If>
                 </View>
-                <ProgressBar
-                  value={updateDownloadProgress()}
-                  indeterminate={updateDownloading() && updateDownloadProgress() === 0}
-                  heightClass="h-1.5"
-                />
+              </If>
+              <If when={!updateReadyToInstall() && updateSavedFilePath()}>
+                <Text class="text-xs text-muted-foreground">{updateSavedFilePath()}</Text>
+              </If>
+              <View class="flex-row items-center justify-between gap-2">
+                <Button size="sm" pill variant="ghost" testID="update-details" onPress={() => expanded.set(!expanded())}>
+                  {expanded() ? "收起" : "详情"}
+                </Button>
+                <View class="flex-row items-center gap-2">
+                  <If when={updateReadyToInstall()}>
+                    <Button pill onPress={() => void applyUpdateOnQuit()}>退出时安装</Button>
+                    <Button pill variant="primary" onPress={() => void applyUpdateAndRestart()}>安装并重启</Button>
+                  </If>
+                  <If when={!updateReadyToInstall() && Boolean(updateSavedFilePath())}>
+                    <Button pill variant="primary" onPress={close}>完成</Button>
+                  </If>
+                  <If when={!updateReadyToInstall() && !updateSavedFilePath()}>
+                    <Button pill onPress={close}>稍后</Button>
+                    <Button pill variant="primary" testID="update-download-btn"
+                      onPress={() => { expanded.set(false); void downloadAvailableUpdate(); }}>
+                      {upd().canInstallInPlace ? "下载更新" : "下载安装包"}
+                    </Button>
+                  </If>
+                </View>
               </View>
             </If>
-
-            <If when={updateError()}>
-              {(err) => (
-                <Text class="text-xs text-destructive">{err()}</Text>
-              )}
-            </If>
-
-            {/* Actions */}
-            <View class="flex-row flex-wrap items-center justify-between gap-2 pt-1">
-              <View class="flex-row items-center gap-2">
-                <Button
-                  size="sm"
-                  pill
-                  variant="ghost"
-                  disabled={updateDownloading()}
-                  testID="update-skip-btn"
-                  onPress={skipThisUpdateVersion}
-                >
-                  跳过此版本
-                </Button>
-                <Button
-                  size="sm"
-                  pill
-                  variant="ghost"
-                  disabled={updateDownloading()}
-                  onPress={() => updateModalOpen.set(false)}
-                >
-                  稍后提醒
-                </Button>
-              </View>
-
-              <View class="flex-row items-center gap-2">
-                <If when={updateReadyToInstall()}>
-                  <Button
-                    size="sm"
-                    pill
-                    variant="outline"
-                    onPress={() => void applyUpdateOnQuit()}
-                  >
-                    退出时安装
-                  </Button>
-                  <Button
-                    size="sm"
-                    pill
-                    variant="primary"
-                    icon="refresh"
-                    onPress={() => void applyUpdateAndRestart()}
-                  >
-                    立即安装并重启
-                  </Button>
-                </If>
-
-                <If when={!updateReadyToInstall() && Boolean(updateSavedFilePath())}>
-                  <Button
-                    size="sm"
-                    pill
-                    variant="outline"
-                    icon="externalLink"
-                    onPress={() => void openUpdateReleasePage()}
-                  >
-                    打开 Release 页面
-                  </Button>
-                  <Button
-                    size="sm"
-                    pill
-                    variant="primary"
-                    onPress={() => updateModalOpen.set(false)}
-                  >
-                    完成
-                  </Button>
-                </If>
-
-                <If when={!updateReadyToInstall() && !updateSavedFilePath()}>
-                  <Button
-                    size="sm"
-                    pill
-                    variant="outline"
-                    icon="externalLink"
-                    onPress={() => void openUpdateReleasePage()}
-                  >
-                    发布页
-                  </Button>
-                  <Button
-                    size="sm"
-                    pill
-                    variant="primary"
-                    icon="download"
-                    loading={updateDownloading()}
-                    testID="update-download-btn"
-                    onPress={() => void downloadAvailableUpdate()}
-                  >
-                    {upd().canInstallInPlace ? "立即下载并更新" : "下载安装包"}
-                  </Button>
-                </If>
-              </View>
-            </View>
           </View>
         )}
       </If>

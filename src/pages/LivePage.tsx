@@ -1,3 +1,4 @@
+import { controlGlass, glassHover } from "../ui/glass";
 import { Scroll, Text, View, computed, effect, signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import {
@@ -285,6 +286,8 @@ export function LivePage(props: { fullscreen: boolean; onToggleFullscreen: () =>
                 const isSelected = () => activeLiveChannelId() === ch.id;
                 return (
                   <View
+                    style={controlGlass(isSelected() ? "tinted" : "clear")}
+                    hoverStyle={glassHover}
                     class={`flex-row items-center justify-between rounded-(--radius) border px-3 py-2 ${
                       isSelected()
                         ? "border-primary bg-primary text-primary-foreground"

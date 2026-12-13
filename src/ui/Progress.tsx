@@ -1,3 +1,4 @@
+import { controlGlass, glassRail } from "./glass";
 import { Progress as BaseProgress } from "nsh/base";
 
 /** Monochrome horizontal progress rail built on `nsh/base` Progress. */
@@ -19,6 +20,8 @@ export function ProgressBar(props: {
       indeterminate={props.indeterminate}
       accessibilityLabel={props.accessibilityLabel}
       class={props.class}
+      trackStyle={glassRail}
+      indicatorStyle={controlGlass("tinted")}
       trackClass={`w-full overflow-hidden rounded-full ${height()} ${trackBg()}`}
       indicatorClass={`h-full rounded-full ${fillBg()} ${props.indeterminate ? "w-1/3" : ""}`}
     />

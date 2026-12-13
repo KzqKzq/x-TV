@@ -240,10 +240,10 @@ export function DownloadsPage() {
           else={
             <Empty
               icon="bookOpen"
-              title={downloads().length === 0 ? "离线典藏册为空" : "当前筛选下暂无合集"}
+              title={downloads().length === 0 ? "暂无缓存" : "暂无匹配合集"}
               description={
                 downloads().length === 0
-                  ? "在影片详情弹窗或播放器右侧选集面板点击“离线缓存”，同一部剧集会自动归档为杂志合集。"
+                  ? "在影片详情或选集页添加缓存。"
                   : "尝试切换上方筛选标签查看其余离线剧集。"
               }
               actionLabel={downloads().length === 0 ? "去查找影片" : undefined}
@@ -439,7 +439,7 @@ export function DownloadsPage() {
         title={openedCollection()?.title ?? "离线合集"}
         subtitle={
           openedCollection()
-            ? `OFFLINE ISSUE · 共 ${openedCollection()!.tasks.length} 集 · 已占用 ${formatBytes(openedCollection()!.totalBytes)}`
+            ? `共 ${openedCollection()!.tasks.length} 集 · 已占用 ${formatBytes(openedCollection()!.totalBytes)}`
             : undefined
         }
       >
@@ -471,7 +471,7 @@ export function DownloadsPage() {
                         ))}
                       </View>
                       <Text class="text-xs text-muted-foreground">
-                        已完成的剧集已合并写入本地索引目录，播放时支持在播放器右侧选集栏直接无缝连播下一集。
+                        已缓存的剧集可连续播放。
                       </Text>
                     </View>
 

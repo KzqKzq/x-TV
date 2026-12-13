@@ -19,6 +19,7 @@ function setup() {
       id,
       tagName,
       handlers,
+      style: { setProperty(name, value) { this[name] = value; } },
       hidden: false,
       value: 0,
       paused: true,
@@ -250,4 +251,17 @@ test('live fullscreen hides seeking and reports live status', () => {
   api.setFullscreen(true);
   assert.equal(elements.get('seek').hidden, true);
   assert.equal(elements.get('clock').textContent, '直播');
+});
+
+test('glass HUD tracks playback position, volume and mute', () => {
+  const { elements, video } = setup();
+  video.currentTime = 30;
+  video.fire('timeupdate');
+  assert.equal(elements.get('seek').style['--fill'], '25%');
+  video.volume = 0.4;
+  video.fire('volumechange');
+  assert.equal(elements.get('audio').style['--fill'], '40%');
+  video.muted = true;
+  video.fire('volumechange');
+  assert.equal(elements.get('audio').style['--fill'], '0%');
 });

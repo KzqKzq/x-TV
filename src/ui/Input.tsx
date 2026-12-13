@@ -1,3 +1,4 @@
+import { controlGlass, glassHover } from "./glass";
 import { View } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { MOTION_CLASS } from "../motion";
@@ -7,7 +8,6 @@ import { LiquidGlassBackdrop } from "./LiquidGlass";
 
 /** Styled single-line or multi-line input built on `nsh/base` Input. */
 export function Input(props: {
-  plain?: boolean;
   value: string;
   onChange: (value: string) => void;
   onSubmit?: (text: string) => void;
@@ -28,11 +28,13 @@ export function Input(props: {
 
   return (
     <View
+      style={controlGlass("field")}
+      hoverStyle={glassHover}
       class={`relative flex-row items-center gap-2 px-3 ${
         props.multiline ? "min-h-20 items-start py-2" : "h-9"
-      } ${props.plain ? "border border-border bg-background" : ""} focus-within:border-ring ${MOTION_CLASS.controlHover} ${radius()} ${props.class ?? ""}`}
+      } focus-within:outline-1 focus-within:outline-ring ${MOTION_CLASS.controlHover} ${radius()} ${props.class ?? ""}`}
     >
-      <If when={!props.plain}><LiquidGlassBackdrop pill={props.pill} radius={10} strength="strong" /></If>
+      <LiquidGlassBackdrop pill={props.pill} radius={10} strength="strong" />
       <If when={props.leadingIcon}>
         {(name) => (
           <View class={props.multiline ? "pt-1" : ""}>

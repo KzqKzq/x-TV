@@ -3,7 +3,7 @@ import type { Bounds, JSX, ViewStyle } from "nsh";
 import { Text } from "nsh";
 import { Tab as BaseTab, Tabs as BaseTabs } from "nsh/base";
 import { MOTION_CLASS } from "../motion";
-import { glassLensStyle } from "./glass";
+import { glassLensStyle, glassPressed } from "./glass";
 import { LiquidGlassBackdrop } from "./LiquidGlass";
 import { View } from "nsh";
 import { Icon, type IconName } from "./Icon";
@@ -85,6 +85,7 @@ export function Tab(props: {
   return (
     <BaseTab
       onLayout={e => props.onMeasure?.(e.bounds)}
+      activeStyle={glassPressed}
       selected={props.selected}
       disabled={props.disabled}
       onPress={props.onPress}

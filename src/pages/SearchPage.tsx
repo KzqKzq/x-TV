@@ -46,9 +46,9 @@ export function SearchPage() {
         {/* Search header & capsule search bar */}
         <View class="gap-3">
           <View class="flex-row items-center justify-between">
-            <Text class="text-xl font-bold tracking-tight text-foreground">全网片源聚合搜索</Text>
+            <Text class="text-xl font-bold tracking-tight text-foreground">搜索影片</Text>
             <Text class="font-mono text-xs text-muted-foreground">
-              {`已启用 ${enabledSourceCount()} 个 CMS 线路`}
+              {`${enabledSourceCount()} 个片源`}
             </Text>
           </View>
 
@@ -57,7 +57,7 @@ export function SearchPage() {
               value={searchKeyword()}
               onChange={(val) => searchKeyword.set(val)}
               onSubmit={(val) => void performSearch(val)}
-              placeholder="输入片名、剧集或关键词（如：沙丘、庆余年、芙莉莲）..."
+              placeholder="片名或关键词"
               leadingIcon="search"
               clearable
               pill
@@ -143,11 +143,11 @@ export function SearchPage() {
             <If when={!searchLoading() && !searchError()}>
               <Empty
                 icon="search"
-                title={searchKeyword().trim() ? "未找到匹配影视" : "输入关键词开始聚合检索"}
+                title={searchKeyword().trim() ? "未找到匹配影视" : "搜索所有已启用的片源"}
                 description={
                   searchKeyword().trim()
-                    ? "可尝试缩短片名或前往设置检查已启用片源。"
-                    : "一次并发查询全部启用的 Apple CMS 点播源，并按片名自动聚合多条高清线路。"
+                    ? "换个关键词，或检查片源设置。"
+                    : undefined
                 }
               />
             </If>
@@ -156,7 +156,7 @@ export function SearchPage() {
           <View class="relative w-full overflow-hidden" style={{ height: resultsClip.height() }}>
           <View class="absolute inset-x-0 top-0 gap-3" onLayout={e => resultsClip.measured.set(e.bounds.size.height)}>
             <Text class="text-xs text-muted-foreground">
-              {`聚合结果 ${searchGroups().length} 部`}
+              {`共 ${searchGroups().length} 部`}
             </Text>
 
             <View

@@ -1,9 +1,10 @@
+import { controlGlass } from "./glass";
 import { Text, View } from "nsh";
 
 export type BadgeVariant = "neutral" | "primary" | "success" | "warning" | "destructive" | "live";
 
 const BADGE_BG: Record<BadgeVariant, string> = {
-  neutral: "bg-muted border border-border",
+  neutral: "bg-muted/70 border border-border",
   primary: "bg-primary/15 border border-primary/30",
   success: "bg-success/15 border border-success/30",
   warning: "bg-warning/15 border border-warning/30",
@@ -29,7 +30,7 @@ export function Badge(props: {
 }) {
   const variant = () => props.variant ?? "neutral";
   return (
-    <View testID={props.testID} class={`self-center items-center justify-center rounded-(--radius-sm) px-1.5 py-0.5 ${BADGE_BG[variant()]} ${props.class ?? ""}`}>
+    <View style={controlGlass("tinted")} testID={props.testID} class={`self-center items-center justify-center rounded-full px-2 py-0.5 ${BADGE_BG[variant()]} ${props.class ?? ""}`}>
       <Text class={`text-xs ${BADGE_TEXT[variant()]}`}>{props.label}</Text>
     </View>
   );

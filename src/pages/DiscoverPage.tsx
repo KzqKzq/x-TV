@@ -157,7 +157,7 @@ export function DiscoverPage() {
                           void performSearch(hero().title.split(" · ")[0]);
                         }}
                       >
-                        全网搜片源
+                        搜片源
                       </Button>
                     </View>
                   </View>
@@ -236,8 +236,8 @@ export function DiscoverPage() {
             <View class="flex-row items-center justify-between gap-3">
               <Text class="text-xs text-muted-foreground" testID="discover-feed-status">
                 {discoverFeedStatus() === "fallback"
-                  ? "网络推荐暂不可用 · 正在展示离线精选 · 每 10 分钟重试"
-                  : `${discoverFeedStatus() === "cached" ? "网络暂不可用 · 保留上次推荐" : "每 10 分钟自动更新"} · ${new Date(discoverUpdatedAt()).toLocaleTimeString()} 更新`}
+                  ? "离线精选"
+                  : discoverFeedStatus() === "cached" ? "上次推荐" : "今日推荐"}
               </Text>
               <Button variant="glass" pill icon="refresh" loading={discoverLoading()} testID="discover-refresh" onPress={() => void loadDiscoverFeed(undefined, undefined, true)}>换一批</Button>
             </View>

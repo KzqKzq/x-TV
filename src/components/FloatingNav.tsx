@@ -1,3 +1,4 @@
+import { glassHover, glassPressed } from "../ui/glass";
 import { createTravelLens } from "../ui/travelLens";
 import { Text, View, colorScheme, signal } from "nsh";
 import { currentWindow } from "nsh/desktop";
@@ -111,6 +112,8 @@ export function FloatingNav(props: { onFocusSearch?: () => void }) {
         <View class="shrink-0 flex-row items-center gap-2">
           <BaseButton
             accessibilityLabel="全局搜索 Ctrl+K"
+            hoverStyle={glassHover}
+            activeStyle={glassPressed}
             testID="nav-quick-search"
             onPress={() => {
               navigate("search");
@@ -136,6 +139,8 @@ export function FloatingNav(props: { onFocusSearch?: () => void }) {
           <If when={win.titleBar().left === 0 && win.titleBar().right === 0}>
           <GlassSurface pill class="h-9 flex-row items-center gap-0.5 px-1">
             <View
+              hoverStyle={glassHover}
+              activeStyle={glassPressed}
               desktop={{ windowControl: "minimize" }}
               testID="window-control-minimize"
               accessibilityLabel="最小化窗口"
@@ -144,6 +149,8 @@ export function FloatingNav(props: { onFocusSearch?: () => void }) {
               <Icon name="minus" size={13} color="foreground" />
             </View>
             <View
+              hoverStyle={glassHover}
+              activeStyle={glassPressed}
               desktop={{ windowControl: "maximize" }}
               testID="window-control-maximize"
               accessibilityLabel="最大化或还原窗口"
@@ -156,6 +163,8 @@ export function FloatingNav(props: { onFocusSearch?: () => void }) {
               />
             </View>
             <View
+              hoverStyle={glassHover}
+              activeStyle={glassPressed}
               desktop={{ windowControl: "close" }}
               testID="window-control-close"
               accessibilityLabel="关闭窗口"

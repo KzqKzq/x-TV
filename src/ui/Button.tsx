@@ -1,3 +1,4 @@
+import { controlGlass, glassHover, glassPressed } from "./glass";
 import type { JSX } from "nsh";
 import { Text, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
@@ -25,12 +26,16 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   outline:
     "border border-border bg-transparent hover:bg-muted active:bg-accent",
   ghost:
-    "bg-transparent hover:bg-muted active:bg-accent selected:bg-muted",
+    "hover:bg-muted/60 active:bg-accent/60 selected:bg-muted",
   destructive:
     "bg-destructive hover:bg-destructive/90 active:bg-destructive/80",
   glass:
     "active:opacity-90",
 };
+
+function tinted(variant: ButtonVariant) {
+  return variant === "primary" || variant === "destructive";
+}
 
 const TEXT_CLASSES: Record<ButtonVariant, string> = {
   default: "text-foreground",
@@ -61,7 +66,6 @@ const SIZE_CLASSES: Record<ButtonSize, { box: string; pill: string; text: string
 
 /** Styled button built on `nsh/base` Button with semantic variants and Liquid Glass pill option. */
 export function Button(props: {
-  plain?: boolean;
   variant?: ButtonVariant;
   size?: ButtonSize;
   pill?: boolean;
@@ -89,13 +93,15 @@ export function Button(props: {
       onPress={props.onPress}
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
-      hoverStyle={variant() === "glass" ? { boxShadow: "inset 0 1px 0 rgba(255,255,255,0.3), 0 4px 16px rgba(0,0,0,0.12)" } : undefined}
+      style={controlGlass(tinted(variant()) ? "tinted" : "clear")}
+      hoverStyle={glassHover}
+      activeStyle={glassPressed}
       class={`relative flex-row items-center justify-center focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-45 ${
         MOTION_CLASS.controlPress
       } ${shapeClass()} ${VARIANT_CLASSES[variant()]} ${props.class ?? ""}`}
     >
-      <If when={!props.plain && (variant() === "glass" || variant() === "default" || variant() === "secondary" || variant() === "outline")}>
-        <LiquidGlassBackdrop pill={props.pill || variant() === "glass"} radius={10} />
+      <If when={variant() !== "ghost"}>
+        <LiquidGlassBackdrop tinted={tinted(variant())} pill={props.pill || variant() === "glass"} radius={10} />
       </If>
       <If when={props.icon}>
         {(name) => <Icon name={name()} size={sz().icon} color={ICON_COLOR[variant()]} />}
@@ -135,13 +141,15 @@ export function IconButton(props: {
       onPress={props.onPress}
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
-      hoverStyle={variant() === "glass" ? { boxShadow: "inset 0 1px 0 rgba(255,255,255,0.3), 0 4px 16px rgba(0,0,0,0.12)" } : undefined}
+      style={controlGlass(tinted(variant()) ? "tinted" : "clear")}
+      hoverStyle={glassHover}
+      activeStyle={glassPressed}
       class={`relative items-center justify-center focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-45 ${
         MOTION_CLASS.iconButtonPress
       } ${sz().square} ${radius()} ${VARIANT_CLASSES[variant()]} ${props.class ?? ""}`}
     >
-      <If when={variant() === "glass" || variant() === "default" || variant() === "secondary" || variant() === "outline"}>
-        <LiquidGlassBackdrop pill={props.pill || variant() === "glass"} radius={10} />
+      <If when={variant() !== "ghost"}>
+        <LiquidGlassBackdrop tinted={tinted(variant())} pill={props.pill || variant() === "glass"} radius={10} />
       </If>
       <View class="items-center justify-center">
         <Icon name={props.icon} size={sz().icon} color={ICON_COLOR[variant()]} />

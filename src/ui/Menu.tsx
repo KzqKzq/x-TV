@@ -2,7 +2,7 @@ import type { JSX } from "nsh";
 import { Text, View } from "nsh";
 import { Menu as BaseMenu, MenuItem as BaseMenuItem, MenuSeparator as BaseMenuSeparator } from "nsh/base";
 import { MOTION_CLASS } from "../motion";
-import { glassStyle } from "./glass";
+import { glassHover, glassPressed, glassStyle } from "./glass";
 import { Icon, type IconName } from "./Icon";
 
 /** Floating Liquid Glass action menu built on `nsh/base` Menu. */
@@ -39,8 +39,10 @@ export function MenuItem(props: {
   return (
     <BaseMenuItem
       disabled={props.disabled}
+      hoverStyle={glassHover}
+      activeStyle={glassPressed}
       onSelect={props.onSelect}
-      class="flex-row items-center justify-between gap-3 rounded-(--radius-sm) px-2.5 py-1.5 hover:bg-accent focus:bg-accent active:bg-muted disabled:opacity-40"
+      class="flex-row items-center justify-between gap-3 rounded-(--radius-sm) px-2.5 py-1.5 hover:bg-accent/60 focus:bg-accent/60 active:bg-muted/80 disabled:opacity-40"
     >
       <View class="flex-row items-center gap-2">
         <If when={props.icon}>

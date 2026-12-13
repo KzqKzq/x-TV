@@ -10,6 +10,7 @@ export { AlertDialog };
 export function Dialog(props: {
   open: boolean;
   solid?: boolean;
+  dismissible?: boolean;
   onClose: () => void;
   title?: string;
   subtitle?: string;
@@ -22,8 +23,8 @@ export function Dialog(props: {
     <BaseDialog
       open={props.open}
       animation="fade"
-      closeOnEscape
-      closeOnBackdropPress
+      closeOnEscape={props.dismissible !== false}
+      closeOnBackdropPress={props.dismissible !== false}
       onOpenChange={(e) => {
         if (!e.open) props.onClose();
       }}
@@ -42,13 +43,15 @@ export function Dialog(props: {
                 {(sub) => <Text class="text-xs text-foreground/70">{sub()}</Text>}
               </If>
             </View>
-            <IconButton
-              icon="x"
-              size="sm"
-              pill
-              accessibilityLabel="关闭弹窗"
-              onPress={props.onClose}
-            />
+            <If when={props.dismissible !== false}>
+              <IconButton
+                icon="x"
+                size="sm"
+                pill
+                accessibilityLabel="关闭弹窗"
+                onPress={props.onClose}
+              />
+            </If>
           </View>
         </If>
         <View class="gap-3">{props.children}</View>
