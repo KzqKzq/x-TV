@@ -1,7 +1,8 @@
-import { Overlay, Text, View, safeArea, signal } from "nsh";
+import { Overlay, Text, View, reduceMotion, safeArea, signal } from "nsh";
 import { Toast, ToastManager, ToastStack, type ToastEntry } from "nsh/base";
 import { Icon, type IconName } from "./Icon";
 import { glassStyle } from "./glass";
+import { springTransformStyle } from "../motion";
 
 export type ToastTone = "info" | "success" | "warning" | "error";
 
@@ -85,10 +86,10 @@ export function Toaster() {
                   manager.dismiss(t().id);
                   sync();
                 }}
-                style={glassStyle("strong")}
-                class="flex-row items-start gap-2.5 rounded-(--radius-lg) px-3.5 py-2.5 transition-all duration-180"
-                startingClass="opacity-0 translate-y-3"
-                endingClass="opacity-0 scale-95"
+                style={{ ...glassStyle("strong"), ...springTransformStyle(460, 42) }}
+                class={`flex-row items-start gap-2.5 rounded-(--radius-lg) px-3.5 py-2.5 motion-reduce:transition-none ${reduceMotion() ? "" : "transition-all duration-200"}`}
+                startingClass="opacity-0 translate-y-2 scale-95 motion-reduce:translate-y-0 motion-reduce:scale-100"
+                endingClass="opacity-0 scale-95 motion-reduce:scale-100"
               >
                 <View class="pt-0.5">
                   <Icon name={TONE_ICON[payload().tone]} size={15} color="foreground" />

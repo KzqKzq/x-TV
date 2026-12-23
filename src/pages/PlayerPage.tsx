@@ -31,6 +31,7 @@ import {
   Tabs,
   showToast,
 } from "../ui";
+import { tabularNumsStyle } from "../ui/glass";
 import {
   PlayerViewport,
   formatTimecode,
@@ -262,7 +263,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                 <GlassSurface strength="clear" testID="player-transport" class="w-full max-w-4xl gap-2.5 px-4 py-3">
                   {/* Seek Scrubber */}
                   <View class="flex-row items-center gap-3">
-                    <Text class="w-16 font-mono text-xs text-muted-foreground">
+                    <Text style={tabularNumsStyle} class="w-16 font-mono text-xs text-muted-foreground">
                       {formatTimecode(currentSec())}
                     </Text>
                     <Slider
@@ -280,7 +281,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                       }}
                       class="flex-1"
                     />
-                    <Text class="w-16 text-right font-mono text-xs text-muted-foreground">
+                    <Text style={tabularNumsStyle} class="w-16 text-right font-mono text-xs text-muted-foreground">
                       {formatTimecode(durationSec())}
                     </Text>
                   </View>
@@ -374,7 +375,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                           }}
                           class="w-24"
                         />
-                        <Text class="w-10 font-mono text-xs text-muted-foreground">
+                        <Text style={tabularNumsStyle} class="w-10 font-mono text-xs text-muted-foreground">
                           {`${boostPct()}%`}
                         </Text>
                       </View>

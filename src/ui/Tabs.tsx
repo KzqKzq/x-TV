@@ -2,7 +2,7 @@ import type { createTravelLens } from "./travelLens";
 import type { Bounds, JSX, ViewStyle } from "nsh";
 import { Text } from "nsh";
 import { Tab as BaseTab, Tabs as BaseTabs } from "nsh/base";
-import { MOTION_CLASS } from "../motion";
+import { MOTION_CLASS, springTransformStyle } from "../motion";
 import { glassLensStyle, glassPressed } from "./glass";
 import { LiquidGlassBackdrop } from "./LiquidGlass";
 import { View } from "nsh";
@@ -21,24 +21,31 @@ export function Tabs(props: {
   children?: JSX.Element;
 }) {
   const variant = () => props.variant === "pill" || !props.variant ? "glass" : props.variant;
+  const vertical = () => props.orientation === "vertical";
   const rootClass = () => {
     switch (variant()) {
       case "glass":
-        return "flex-row items-center gap-0.5 rounded-full p-1";
+        return vertical()
+          ? "flex-col items-stretch gap-1 rounded-2xl p-1"
+          : "flex-row items-center gap-0.5 rounded-full p-1";
       case "underline":
-        return "flex-row items-center gap-4 border-b border-border";
+        return vertical()
+          ? "flex-col items-stretch gap-2 border-l border-border"
+          : "flex-row items-center gap-4 border-b border-border";
       default:
-        return "flex-row self-start items-center gap-1 rounded-full p-1";
+        return vertical()
+          ? "flex-col items-stretch gap-1 rounded-2xl p-1"
+          : "flex-row self-start items-center gap-1 rounded-full p-1";
     }
   };
   const indicatorClass = () => {
     switch (variant()) {
       case "glass":
-        return "inset-y-1 rounded-full";
+        return vertical() ? "inset-x-1 rounded-full" : "inset-y-1 rounded-full";
       case "underline":
-        return "bottom-0 h-0.5 rounded-full bg-primary";
+        return vertical() ? "left-0 w-0.5 rounded-full bg-primary" : "bottom-0 h-0.5 rounded-full bg-primary";
       default:
-        return "inset-y-1 rounded-full bg-primary shadow-sm";
+        return vertical() ? "inset-x-1 rounded-full bg-primary shadow-sm" : "inset-y-1 rounded-full bg-primary shadow-sm";
     }
   };
 
@@ -57,8 +64,16 @@ export function Tabs(props: {
 
   return (
     <If when={variant() === "glass"} else={bar}>
-      <View class="relative rounded-full" ref={props.lens?.ref} onLayout={props.lens?.layout} onTouchStartCapture={props.lens?.down} onTouchMoveCapture={props.lens?.move} onTouchEndCapture={props.lens?.up} onTouchCancelCapture={props.lens?.cancel}>
-        <LiquidGlassBackdrop pill />
+      <View
+        class={`relative ${vertical() ? "rounded-2xl" : "rounded-full"}`}
+        ref={props.lens?.ref}
+        onLayout={props.lens?.layout}
+        onTouchStartCapture={props.lens?.down}
+        onTouchMoveCapture={props.lens?.move}
+        onTouchEndCapture={props.lens?.up}
+        onTouchCancelCapture={props.lens?.cancel}
+      >
+        <LiquidGlassBackdrop pill={!vertical()} radius={16} />
         <If when={props.lens?.frame()}>
           <View testID="moving-tab-lens" class="absolute rounded-full" style={{ ...props.lens?.frame(), pointerEvents: "none" }}><LiquidGlassBackdrop pill strength="clear" /></View>
         </If>
@@ -85,6 +100,7 @@ export function Tab(props: {
   return (
     <BaseTab
       onLayout={e => props.onMeasure?.(e.bounds)}
+      style={springTransformStyle()}
       activeStyle={glassPressed}
       selected={props.selected}
       disabled={props.disabled}

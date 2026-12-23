@@ -1,6 +1,10 @@
-import { colorScheme, type ViewStyle } from "nsh";
+import { colorScheme, reduceMotion, type TextStyle, type ViewStyle } from "nsh";
 
 export type GlassStrength = "regular" | "strong" | "clear";
+
+/** Continuous Apple squircle corner curvature + tabular figures style helpers. */
+export const continuousCorners: ViewStyle = { borderCurve: "continuous" };
+export const tabularNumsStyle: TextStyle = { fontVariant: "tabular-nums" };
 
 /**
  * Native adaptation of bilalgursen/liquid-glass's clear/frosted material (MIT).
@@ -26,6 +30,7 @@ export function glassStyle(strength: GlassStrength = "regular", pill = false): V
       backgroundImage:
         "linear-gradient(135deg, rgba(255,255,255,0.12), rgba(255,255,255,0.015) 42%, rgba(255,255,255,0) 65%, rgba(255,255,255,0.06))",
       borderWidth: 1,
+      borderCurve: "continuous",
       borderTopColor: "rgba(255,255,255,0.45)",
       borderLeftColor: "rgba(255,255,255,0.24)",
       borderRightColor: "rgba(255,255,255,0.12)",
@@ -45,6 +50,7 @@ export function glassStyle(strength: GlassStrength = "regular", pill = false): V
     backgroundImage:
       "linear-gradient(135deg, rgba(255,255,255,0.48), rgba(255,255,255,0.08) 42%, rgba(255,255,255,0) 65%, rgba(255,255,255,0.22))",
     borderWidth: 1,
+    borderCurve: "continuous",
     borderTopColor: "rgba(255,255,255,0.95)",
     borderLeftColor: "rgba(255,255,255,0.8)",
     borderRightColor: "rgba(255,255,255,0.35)",
@@ -91,6 +97,7 @@ export function controlGlass(tone: "clear" | "tinted" | "field" = "clear"): View
         ? tone === "field" ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.06)"
         : tone === "field" ? "rgba(100,114,136,0.12)" : "rgba(255,255,255,0.38)",
     }),
+    borderCurve: "continuous",
     backgroundImage: `linear-gradient(155deg, rgba(255,255,255,${shine}), rgba(255,255,255,0.01) 52%, rgba(255,255,255,0.09))`,
     boxShadow: dark || tinted
       ? "inset 0 1px 0 rgba(255,255,255,0.35), inset 0 -1px 0 rgba(255,255,255,0.12), 0 2px 5px rgba(0,0,0,0.16)"
@@ -102,8 +109,12 @@ export const glassHover: ViewStyle = {
   boxShadow: "inset 0 1px 0 rgba(255,255,255,0.65), inset 0 -1px 0 rgba(140,150,165,0.24), 0 3px 9px rgba(0,0,0,0.15)",
 };
 export const glassPressed: ViewStyle = {
+  ...(reduceMotion() ? {} : { scale: 0.97 }),
   boxShadow: "inset 0 2px 4px rgba(0,0,0,0.18), inset 0 -1px 0 rgba(255,255,255,0.42)",
 };
+export function cardPressedStyle(scale = 0.985): ViewStyle {
+  return reduceMotion() ? { opacity: 0.92 } : { scale };
+}
 export const glassRail: ViewStyle = {
   boxShadow: "inset 0 1px 2px rgba(0,0,0,0.22), inset 0 -1px 0 rgba(255,255,255,0.24)",
 };

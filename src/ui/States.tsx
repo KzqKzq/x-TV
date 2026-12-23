@@ -1,15 +1,15 @@
 import type { JSX, ViewStyle } from "nsh";
-import { Text, View } from "nsh";
+import { Text, View, reduceMotion } from "nsh";
 import { Icon, type IconName } from "./Icon";
 import { Button } from "./Button";
 import { LiquidGlassBackdrop } from "./LiquidGlass";
-import type { GlassStrength } from "./glass";
+import { continuousCorners, type GlassStrength } from "./glass";
 
 /** Shared glass material for content panels as well as floating controls. */
 export function Surface(props: { plain?: boolean; children?: JSX.Element; class?: string; style?: ViewStyle }) {
   return (
     <View
-      style={props.style}
+      style={{ ...continuousCorners, ...props.style }}
       class={`relative rounded-(--radius-lg) p-4 ${props.plain ? "border border-border bg-card" : ""} ${props.class ?? ""}`}
     >
       <If when={!props.plain}><LiquidGlassBackdrop strength="strong" /></If>
@@ -30,7 +30,7 @@ export function GlassSurface(props: {
   return (
     <View
       testID={props.testID}
-      style={props.style}
+      style={{ ...continuousCorners, ...props.style }}
       class={`relative ${props.pill ? "rounded-full" : "rounded-(--radius-lg)"} ${props.class ?? ""}`}
     >
       <LiquidGlassBackdrop pill={props.pill} strength={props.strength} />
@@ -90,11 +90,24 @@ export function Skeleton(props: { class?: string }) {
   return <View class={`rounded-(--radius) bg-muted ${props.class ?? ""}`} />;
 }
 
-/** Inline loading status indicator. */
+/** Inline loading status indicator with native compositor spin (static when reduced motion is active). */
 export function Spinner(props: { label?: string; class?: string }) {
   return (
     <View class={`flex-row items-center gap-2 ${props.class ?? ""}`}>
-      <Icon name="refresh" size={14} color="muted-foreground" />
+      <View
+        style={
+          reduceMotion()
+            ? undefined
+            : {
+                animationName: "spin",
+                animationDuration: "850ms",
+                animationTimingFunction: "linear",
+                animationIterationCount: "infinite",
+              }
+        }
+      >
+        <Icon name="refresh" size={14} color="muted-foreground" />
+      </View>
       <If when={props.label}>
         {(label) => <Text class="text-xs text-muted-foreground">{label()}</Text>}
       </If>

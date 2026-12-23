@@ -1,8 +1,18 @@
 import { cleanup, effect, reduceMotion, signal, type Bounds, type GestureResponderEvent, type ViewRef } from "nsh";
 import { stepSpring } from "./glassSpring";
 
+/** Apple Designing Fluid Interfaces exponential deceleration projection. */
+function projectMomentum(velocityPxPerSec: number, decelerationRate = 0.992): number {
+  return (velocityPxPerSec / 1000) * decelerationRate / (1 - decelerationRate);
+}
+
+/** Progressive edge resistance when dragging past the tab strip ends. */
+function rubberband(overshoot: number, dimension: number, constant = 0.45): number {
+  return (overshoot * dimension * constant) / (dimension + constant * Math.abs(overshoot));
+}
+
 // Motion constants and branching thresholds from glass-lens.tsx (MIT).
-const slide = { omega: 14, zeta: 0.75 }, drag = { omega: 40, zeta: 0.999 }, press = { omega: 16, zeta: 0.6 };
+const slide = { omega: 14, zeta: 0.78 }, drag = { omega: 40, zeta: 0.999 }, press = { omega: 16, zeta: 0.68 };
 export function createTravelLens(selected: () => string, choose: (key: string) => void) {
   const boxes = new Map<string, Bounds>();
   const frame = signal<{left:number; top:number; width:number; height:number} | null>(null);
@@ -10,9 +20,19 @@ export function createTravelLens(selected: () => string, choose: (key: string) =
   let key = selected(), ready = false, held = false, moved = false, finger = -1;
   let down = 0, targetX: number | null = null, pageLeft = 0, node: ViewRef | undefined;
   let request = 0, previous = 0, timer: ReturnType<typeof setTimeout> | undefined;
+  let samples: Array<{ x: number; t: number }> = [];
   const center = (b: Bounds) => b.origin.x + b.size.width / 2;
   function nearest(px:number) {
     return [...boxes].sort((a,b) => Math.abs(center(a[1])-px)-Math.abs(center(b[1])-px))[0];
+  }
+  function releaseVelocity(): number {
+    if (samples.length < 2) return 0;
+    const last = samples[samples.length - 1];
+    const cutoff = last.t - 80;
+    const anchor = samples.find((s) => s.t >= cutoff) ?? samples[0];
+    const dt = (last.t - anchor.t) / 1000;
+    if (dt < 0.008) return 0;
+    return Math.max(-2400, Math.min(2400, (last.x - anchor.x) / dt));
   }
   function tick(now:number) {
     request = 0;
@@ -46,13 +66,24 @@ export function createTravelLens(selected: () => string, choose: (key: string) =
   });
   function follow(px:number) {
     const centers=[...boxes.values()].map(center);
-    targetX=Math.min(Math.max(...centers),Math.max(Math.min(...centers),px));
+    const minC = Math.min(...centers), maxC = Math.max(...centers);
+    const span = Math.max(48, maxC - minC);
+    if (px < minC) targetX = minC - rubberband(minC - px, span * 0.25);
+    else if (px > maxC) targetX = maxC + rubberband(px - maxC, span * 0.25);
+    else targetX = px;
+    samples.push({ x: targetX, t: Date.now() });
+    if (samples.length > 6) samples.shift();
     held=true; wake();
   }
   function finish(cancel:boolean) {
     clearTimeout(timer);
-    if (!cancel && moved && targetX !== null) choose(nearest(targetX)[0]);
-    finger=-1; targetX=null; held=false; wake();
+    if (!cancel && moved && targetX !== null) {
+      const v = releaseVelocity();
+      const projected = targetX + projectMomentum(v, 0.992);
+      x.v = v;
+      choose(nearest(projected)[0]);
+    }
+    finger=-1; targetX=null; held=false; samples=[]; wake();
   }
   cleanup(() => { clearTimeout(timer); cancelAnimationFrame(request); });
   return {
@@ -62,7 +93,7 @@ export function createTravelLens(selected: () => string, choose: (key: string) =
     layout: () => { void node?.measure().then(m => { if(m) pageLeft=m.pagePosition.x; }); },
     down: (e:GestureResponderEvent) => {
       if (finger!==-1 || !boxes.size || reduceMotion()) return;
-      finger=e.identifier; down=e.pageX-pageLeft; moved=false;
+      finger=e.identifier; down=e.pageX-pageLeft; moved=false; samples=[{ x: down, t: Date.now() }];
       if(nearest(down)[0]===key) {held=true;wake();}
       else timer=setTimeout(() => {place(nearest(down)[1]);bud.x=0;bud.v=0;swell.x=1;follow(down);},100);
     },

@@ -1,4 +1,4 @@
-import { controlGlass, glassHover } from "./glass";
+import { controlGlass, continuousCorners, glassHover } from "./glass";
 import { View } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { MOTION_CLASS } from "../motion";
@@ -28,7 +28,7 @@ export function Input(props: {
 
   return (
     <View
-      style={controlGlass("field")}
+      style={{ ...continuousCorners, ...controlGlass("field") }}
       hoverStyle={glassHover}
       class={`relative flex-row items-center gap-2 px-3 ${
         props.multiline ? "min-h-20 items-start py-2" : "h-9"

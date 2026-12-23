@@ -59,21 +59,23 @@ export function buildCinemaPlayerHtml(): string {
     align-items: center; gap: 16px; padding: 16px 20px; border-radius: 20px;
     background: linear-gradient(135deg,rgba(255,255,255,.1),transparent 60%),rgba(16,18,22,.48);
     backdrop-filter: blur(6px) saturate(150%); box-shadow: inset 0 1px 0 rgba(255,255,255,.12),0 12px 36px rgba(0,0,0,.22);
-    border: 1px solid rgba(255,255,255,.24); border-top-color: rgba(255,255,255,.45); transition: opacity .2s; }
+    border: 1px solid rgba(255,255,255,.24); border-top-color: rgba(255,255,255,.45);
+    transform: translateY(0) scale(1);
+    transition: opacity .22s ease, transform .28s cubic-bezier(.22, 1, .36, 1); }
   @supports (backdrop-filter: url(#hud-lens)) {
     @media (prefers-reduced-motion: no-preference) {
       #hud { backdrop-filter: url(#hud-lens) saturate(135%) blur(1px); }
     }
   }
   body.fullscreen #hud { display: flex; }
-  body.fullscreen.hide-hud #hud { opacity: 0; pointer-events: none; }
+  body.fullscreen.hide-hud #hud { opacity: 0; transform: translateY(10px) scale(.985); pointer-events: none; }
   body.fullscreen.hide-hud { cursor: none; }
   #hud button { border: 1px solid rgba(255,255,255,.22); border-radius: 999px;
     padding: 10px 16px; color: #fff; font: inherit; cursor: pointer;
     background: linear-gradient(155deg,rgba(255,255,255,.2),transparent 55%,rgba(255,255,255,.08)),rgba(0,0,0,.22);
     box-shadow: inset 0 1px rgba(255,255,255,.4),0 2px 6px rgba(0,0,0,.2); }
   #hud button:hover { background-color: rgba(255,255,255,.12); }
-  #hud button:active { box-shadow: inset 0 2px 5px rgba(0,0,0,.32); }
+  #hud button:active { box-shadow: inset 0 2px 5px rgba(0,0,0,.32); transform: scale(.96); }
   #hud input[type=range] { appearance: none; height: 24px; background: transparent; cursor: pointer; }
   #hud input::-webkit-slider-runnable-track { height: 6px; border-radius: 99px;
     background: linear-gradient(to right,#fff var(--fill),rgba(255,255,255,.22) var(--fill));
@@ -84,8 +86,13 @@ export function buildCinemaPlayerHtml(): string {
     box-shadow: inset 0 1px white,0 2px 6px rgba(0,0,0,.4); }
   #hud input:active::-webkit-slider-thumb { transform: scale(1.2); }
   @media (prefers-reduced-motion: no-preference) {
-    #hud button { transition: background-color .15s, box-shadow .15s; }
-    #hud input::-webkit-slider-thumb { transition: transform .16s ease-out; }
+    #hud button { transition: transform .12s ease-out, background-color .15s, box-shadow .15s; }
+    #hud input::-webkit-slider-thumb { transition: transform .18s cubic-bezier(.22, 1, .36, 1); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #hud { transition: opacity .15s ease; }
+    body.fullscreen.hide-hud #hud { transform: none; }
+    #hud button:active, #hud input:active::-webkit-slider-thumb { transform: none; }
   }
   #hud button:focus-visible, #hud input:focus-visible { outline: 2px solid white; outline-offset: 3px; }
   #seek { flex: 1; min-width: 60px; accent-color: white; }

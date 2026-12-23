@@ -16,6 +16,7 @@ import {
   stepLiveChannel,
 } from "./store";
 import { FloatingNav } from "./components/FloatingNav";
+import { pageScrollY, resetPageScroll, springTransformStyle } from "./motion";
 import { DetailSheet } from "./components/DetailSheet";
 import { DiscoverPage } from "./pages/DiscoverPage";
 import { SearchPage } from "./pages/SearchPage";
@@ -36,6 +37,10 @@ export function LibreTvRoot() {
   effect(() => searchSceneVisible.set(showSearchCanvas() && !searchLoading() && !searchGroups().length && !searchHistory().length));
   const win = currentWindow();
   const fullscreen = computed(() => win.state()?.mode === "fullScreen");
+  effect(() => {
+    activeRoute();
+    resetPageScroll();
+  });
   let previousMode: WindowMode = "normal";
   // Track non-fullscreen window mode reactively so native F11 entry also restores accurately on Esc.
   effect(() => {
@@ -125,8 +130,16 @@ export function LibreTvRoot() {
         </If>
       </View>
 
-      {/* Top floating Apple Liquid Glass navigation capsule */}
+      {/* Top floating Apple Liquid Glass navigation capsule + scroll-edge legibility mist */}
       <View class="absolute inset-x-0 top-0 z-30" style={{ display: fullscreen() || (activeRoute() === "player" && Boolean(playerSession())) ? "none" : "flex" }}>
+        <View
+          class="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-background/85 via-background/35 to-transparent"
+          style={{
+            pointerEvents: "none",
+            opacity: Math.min(1, pageScrollY() / 48),
+            ...springTransformStyle(380, 38),
+          }}
+        />
         <FloatingNav />
       </View>
 

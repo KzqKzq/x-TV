@@ -1,4 +1,4 @@
-import { Animated, LayoutAnimation, createMotion, reduceMotion, type Motion } from "nsh";
+import { Animated, LayoutAnimation, createMotion, reduceMotion, signal, type Motion, type ViewStyle } from "nsh";
 
 /** App-wide motion duration tokens in milliseconds (per NSH Design Guides). */
 export const MOTION = {
@@ -25,9 +25,38 @@ export const MOTION_CLASS = {
     "transition-colors duration-240 ease-out motion-reduce:transition-none",
   iconButtonPress:
     "transition-colors duration-180 ease-out motion-reduce:transition-none",
-  popupStarting: "opacity-0 -translate-y-1",
+  popupStarting: "opacity-0 -translate-y-1 motion-reduce:translate-y-0",
   popupEnding: "opacity-0",
 } as const;
+
+/** Critically damped UI spring style (damping ratio ~1.0, zero bounce) for pressable controls & cards. */
+export function springTransformStyle(stiffness = 520, damping = 46): ViewStyle {
+  if (reduceMotion()) {
+    return {
+      transitionProperty: "opacity, background-color, border-color",
+      transitionDuration: "120ms",
+      transitionTimingFunction: "ease-out",
+    };
+  }
+  return {
+    transitionProperty: "transform, opacity, background-color, border-color, box-shadow",
+    transitionTimingFunction: `spring(${stiffness}, ${damping})`,
+  };
+}
+
+/** Reactive scroll offset (y) of the active page for scroll-edge FloatingNav legibility. */
+export const pageScrollY = signal(0);
+
+export function updatePageScroll(y: number): void {
+  const next = Math.max(0, y);
+  if (Math.abs(next - pageScrollY()) >= 1 || (next === 0 && pageScrollY() !== 0)) {
+    pageScrollY.set(next);
+  }
+}
+
+export function resetPageScroll(): void {
+  if (pageScrollY() !== 0) pageScrollY.set(0);
+}
 
 /** Returns duration in ms or 0 when the system asks for reduced motion. */
 export function motionDuration(ms: number): number {

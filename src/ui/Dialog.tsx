@@ -1,12 +1,13 @@
 import type { JSX } from "nsh";
-import { Text, View } from "nsh";
+import { Text, View, createMotion, effect, reduceMotion } from "nsh";
 import { AlertDialog, Dialog as BaseDialog } from "nsh/base";
+import { continuousCorners } from "./glass";
 import { IconButton } from "./Button";
 import { LiquidGlassBackdrop } from "./LiquidGlass";
 
 export { AlertDialog };
 
-/** Floating Apple Liquid Glass modal dialog built on `nsh/base` Dialog. */
+/** Floating Apple Liquid Glass modal dialog built on `nsh/base` Dialog with materialize spring entrance. */
 export function Dialog(props: {
   open: boolean;
   solid?: boolean;
@@ -19,6 +20,32 @@ export function Dialog(props: {
   children?: JSX.Element;
   footer?: JSX.Element;
 }) {
+  const surfaceMotion = createMotion({
+    initial: { opacity: 0, scale: 0.96, translateY: 8 },
+  });
+
+  effect(() => {
+    if (!props.open) return;
+    if (reduceMotion()) {
+      surfaceMotion.opacity.set(1);
+      surfaceMotion.scale.set(1);
+      surfaceMotion.translateY.set(0);
+      return;
+    }
+    surfaceMotion.opacity.set(0);
+    surfaceMotion.scale.set(0.96);
+    surfaceMotion.translateY.set(8);
+    void surfaceMotion.play(
+      {
+        keyframes: [
+          { opacity: 0, scale: 0.96, translateY: 8 },
+          { opacity: 1, scale: 1, translateY: 0 },
+        ],
+      },
+      { spring: { stiffness: 520, damping: 46, mass: 1 } },
+    );
+  });
+
   return (
     <BaseDialog
       open={props.open}
@@ -29,8 +56,8 @@ export function Dialog(props: {
         if (!e.open) props.onClose();
       }}
       accessibilityLabel={props.title ?? "对话窗口"}
-      backdropClass="bg-stage/25"
-      style={{ maxHeight: 640 }}
+      backdropClass="bg-stage/30"
+      style={{ ...continuousCorners, ...surfaceMotion.style, maxHeight: 640 }}
       class={`relative m-auto ${props.widthClass ?? "w-[540px]"} overflow-hidden rounded-2xl ${props.solid ? "border border-border bg-card" : ""}`}
     >
       <If when={!props.solid}><LiquidGlassBackdrop radius={16} strength="strong" /></If>

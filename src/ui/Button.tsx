@@ -2,7 +2,7 @@ import { controlGlass, glassHover, glassPressed } from "./glass";
 import type { JSX } from "nsh";
 import { Text, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
-import { MOTION_CLASS } from "../motion";
+import { MOTION_CLASS, springTransformStyle } from "../motion";
 import { LiquidGlassBackdrop } from "./LiquidGlass";
 import { Icon, type IconName, type SemanticColorToken } from "./Icon";
 
@@ -93,7 +93,7 @@ export function Button(props: {
       onPress={props.onPress}
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
-      style={controlGlass(tinted(variant()) ? "tinted" : "clear")}
+      style={{ ...controlGlass(tinted(variant()) ? "tinted" : "clear"), ...springTransformStyle() }}
       hoverStyle={glassHover}
       activeStyle={glassPressed}
       class={`relative flex-row items-center justify-center focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-45 ${
@@ -141,7 +141,8 @@ export function IconButton(props: {
       onPress={props.onPress}
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
-      style={controlGlass(tinted(variant()) ? "tinted" : "clear")}
+      hitSlop={size() === "xs" || size() === "sm" ? 6 : undefined}
+      style={{ ...controlGlass(tinted(variant()) ? "tinted" : "clear"), ...springTransformStyle() }}
       hoverStyle={glassHover}
       activeStyle={glassPressed}
       class={`relative items-center justify-center focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-45 ${

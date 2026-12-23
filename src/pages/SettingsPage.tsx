@@ -1,6 +1,4 @@
 import type { JSX } from "nsh";
-import { Button as BaseButton } from "nsh/base";
-import { glassLensStyle } from "../ui/glass";
 import { Clipboard, Scroll, Text, View, effect, signal } from "nsh";
 import {
   addCustomVodSource,
@@ -31,16 +29,17 @@ import {
   openUpstreamHomepage,
   updateChecking,
 } from "../services/updater";
-import { createPageMotion } from "../motion";
+import { createPageMotion, updatePageScroll } from "../motion";
 import {
   Badge,
-  Icon,
   Button,
   Dialog,
   Input,
   Select,
   Surface,
   Switch,
+  Tab,
+  Tabs,
   showToast,
 } from "../ui";
 
@@ -118,24 +117,30 @@ export function SettingsPage() {
   };
 
   return (
-    <Scroll class="flex-1 w-full" style={pageMotion.style}>
+    <Scroll class="flex-1 w-full" style={pageMotion.style} onScroll={(e) => updatePageScroll(e.offset.y)}>
       <View class="mx-auto w-full max-w-5xl px-8 pb-12 pt-24 gap-6">
-        <Text class="text-xl font-semibold text-foreground">设置</Text>
+        <Text style={{ letterSpacing: -0.3 }} class="text-xl font-semibold text-foreground">设置</Text>
         <View class="flex-row items-start gap-10">
-          <View class="w-44 gap-1">
+          <Tabs
+            orientation="vertical"
+            variant="glass"
+            accessibilityLabel="设置分区"
+            class="w-44"
+          >
             {sections.map(([id, title, icon]) => (
-              <BaseButton
+              <Tab
+                icon={icon}
+                iconSize={16}
+                tone="glass"
                 testID={`settings-tab-${id}`}
                 selected={section() === id}
                 onPress={() => section.set(id)}
-                class="h-10 flex-row items-center gap-3 px-4 rounded-full hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring"
-                style={section() === id ? glassLensStyle() : undefined}
+                class="h-10 w-full justify-start gap-3 px-4 rounded-full"
               >
-                <Icon name={icon} size={16} color={section() === id ? "foreground" : "muted-foreground"} />
                 <Text class={section() === id ? "text-sm font-semibold text-foreground" : "text-sm text-muted-foreground"}>{title}</Text>
-              </BaseButton>
+              </Tab>
             ))}
-          </View>
+          </Tabs>
           <View class="flex-1 min-w-0 gap-5">
             <If when={section() === "general"}>
               <View class="gap-1">

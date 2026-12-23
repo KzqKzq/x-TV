@@ -1,7 +1,7 @@
 import { controlGlass, glassRail } from "./glass";
 import { Text } from "nsh";
 import { Slider as BaseSlider } from "nsh/base";
-import { MOTION_CLASS } from "../motion";
+import { MOTION_CLASS, springTransformStyle } from "../motion";
 
 /** Clean monochrome range/scrub slider built on `nsh/base` Slider. */
 export function Slider(props: {
@@ -41,7 +41,7 @@ export function Slider(props: {
       thumbClass={`size-3.5 rounded-full bg-primary border border-background shadow-sm group-hover:scale-110 active:scale-125 ${MOTION_CLASS.controlPress}`}
       indicatorStyle={glassRail}
       rangeStyle={controlGlass("tinted")}
-      thumbStyle={controlGlass("tinted")}
+      thumbStyle={{ ...controlGlass("tinted"), ...springTransformStyle(540, 46) }}
     >
       <If when={props.label}>
         {(text) => <Text class="text-xs text-muted-foreground">{text()}</Text>}

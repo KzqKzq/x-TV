@@ -16,8 +16,9 @@ import {
   playHistoryRecord,
   navigate,
 } from "../store";
-import { MOTION_CLASS, createPageMotion, playStaggerEntrance } from "../motion";
+import { MOTION_CLASS, createPageMotion, playStaggerEntrance, springTransformStyle, updatePageScroll } from "../motion";
 import { Badge, Button, Empty, Icon, ProgressBar, Skeleton, Tab, Tabs } from "../ui";
+import { cardPressedStyle, continuousCorners, tabularNumsStyle } from "../ui/glass";
 import { buildProxiedImageUrl } from "../services/nativeBridge";
 import { PosterImage } from "../components/PosterImage";
 import { formatTimecode } from "../components/PlayerViewport";
@@ -79,7 +80,7 @@ export function DiscoverPage() {
   });
 
   return (
-    <Scroll class="flex-1 w-full" style={pageMotion.style}>
+    <Scroll class="flex-1 w-full" style={pageMotion.style} onScroll={(e) => updatePageScroll(e.offset.y)}>
       <View class="pb-12">
         {/* Full-bleed borderless Hero Banner */}
         <If when={activeHero()}>
@@ -124,7 +125,7 @@ export function DiscoverPage() {
                       </If>
                     </View>
 
-                    <Text class="text-3xl font-bold tracking-tight text-foreground">
+                    <Text style={{ letterSpacing: -0.5 }} class="text-3xl font-bold text-foreground">
                       {hero().title}
                     </Text>
 
@@ -170,6 +171,8 @@ export function DiscoverPage() {
                         <BaseButton
                           accessibilityLabel={`切换精选海报 ${item.title}`}
                           onPress={() => heroIndex.set(idx)}
+                          style={{ ...continuousCorners, ...springTransformStyle() }}
+                          activeStyle={cardPressedStyle(0.95)}
                           class={`overflow-hidden rounded-(--radius) border-2 ${
                             active()
                               ? "border-primary scale-105"
@@ -209,6 +212,8 @@ export function DiscoverPage() {
                       <BaseButton
                         testID={`continue-card-${rec.id}`}
                         onPress={() => playHistoryRecord(rec)}
+                        style={{ ...continuousCorners, ...springTransformStyle() }}
+                        activeStyle={cardPressedStyle(0.98)}
                         class={`w-64 overflow-hidden rounded-(--radius-lg) border border-border bg-card hover:border-foreground/30 ${MOTION_CLASS.cardHover}`}
                       >
                         <View class="p-3 gap-2">
@@ -218,7 +223,7 @@ export function DiscoverPage() {
                             </Text>
                             <Icon name="play" size={13} color="muted-foreground" />
                           </View>
-                          <Text class="line-clamp-1 text-xs text-muted-foreground">
+                          <Text style={tabularNumsStyle} class="line-clamp-1 text-xs text-muted-foreground">
                             {`${rec.episodeTitle} · ${formatTimecode(rec.positionSec)}`}
                           </Text>
                           <ProgressBar value={pct} heightClass="h-1" />
@@ -301,13 +306,14 @@ export function DiscoverPage() {
                       <BaseButton
                         testID={`discover-card-${card.id}`}
                         onPress={() => void openDetailFromCard(card)}
-                        style={m ? m.style : undefined}
+                        style={{ ...springTransformStyle(), ...(m ? m.style : undefined) }}
+                        activeStyle={cardPressedStyle(0.975)}
                         class={`group w-full min-w-0 gap-2 text-left ${MOTION_CLASS.cardHover}`}
                       >
-                        <View class="relative aspect-[5/7] w-full overflow-hidden rounded-(--radius-lg) border border-border bg-card group-hover:border-foreground/35">
+                        <View style={continuousCorners} class="relative aspect-[5/7] w-full overflow-hidden rounded-(--radius-lg) border border-border bg-card group-hover:border-foreground/35">
                           <PosterImage src={card.poster} title={card.title} class="size-full" />
                           <View class="absolute right-2 top-2 rounded-full bg-background/85 px-2 py-0.5 border border-border">
-                            <Text class="font-mono text-xs font-semibold text-foreground">
+                            <Text style={tabularNumsStyle} class="font-mono text-xs font-semibold text-foreground">
                               {card.rating}
                             </Text>
                           </View>

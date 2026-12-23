@@ -1,4 +1,4 @@
-import { glassHover, glassPressed } from "../ui/glass";
+import { glassHover, glassPressed, tabularNumsStyle } from "../ui/glass";
 import { createTravelLens } from "../ui/travelLens";
 import { Text, View, colorScheme, signal, windowSize } from "nsh";
 import { currentWindow } from "nsh/desktop";
@@ -12,7 +12,7 @@ import {
   settings,
   toggleQuickTheme,
 } from "../store";
-import { MOTION_CLASS } from "../motion";
+import { MOTION_CLASS, springTransformStyle } from "../motion";
 import { GlassSurface, Icon, IconButton, Tab, Tabs, type IconName } from "../ui";
 import { LiquidGlassBackdrop } from "../ui/LiquidGlass";
 
@@ -89,6 +89,7 @@ export function FloatingNav(props: { onFocusSearch?: () => void }) {
                     }`}
                   >
                     <Text
+                      style={tabularNumsStyle}
                       class={`text-xs font-mono ${
                         selected() ? "text-primary-foreground" : "text-foreground"
                       }`}
@@ -113,6 +114,7 @@ export function FloatingNav(props: { onFocusSearch?: () => void }) {
         <View class="shrink-0 flex-row items-center gap-2">
           <BaseButton
             accessibilityLabel="全局搜索 Ctrl+K"
+            style={springTransformStyle()}
             hoverStyle={glassHover}
             activeStyle={glassPressed}
             testID="nav-quick-search"
@@ -142,6 +144,7 @@ export function FloatingNav(props: { onFocusSearch?: () => void }) {
           <If when={win.titleBar().left === 0 && win.titleBar().right === 0}>
           <GlassSurface pill class="h-9 flex-row items-center gap-0.5 px-1">
             <View
+              style={springTransformStyle()}
               hoverStyle={glassHover}
               activeStyle={glassPressed}
               desktop={{ windowControl: "minimize" }}
@@ -152,6 +155,7 @@ export function FloatingNav(props: { onFocusSearch?: () => void }) {
               <Icon name="minus" size={13} color="foreground" />
             </View>
             <View
+              style={springTransformStyle()}
               hoverStyle={glassHover}
               activeStyle={glassPressed}
               desktop={{ windowControl: "maximize" }}
@@ -166,6 +170,7 @@ export function FloatingNav(props: { onFocusSearch?: () => void }) {
               />
             </View>
             <View
+              style={springTransformStyle()}
               hoverStyle={glassHover}
               activeStyle={glassPressed}
               desktop={{ windowControl: "close" }}

@@ -15,7 +15,7 @@ import {
   searchGroups,
 } from "../store";
 import { getDownloadsRootDir } from "../services/downloader";
-import { MOTION_CLASS, createPageMotion } from "../motion";
+import { MOTION_CLASS, createPageMotion, springTransformStyle, updatePageScroll } from "../motion";
 import {
   Badge,
   Button,
@@ -29,6 +29,7 @@ import {
   Tabs,
   confirmAction,
 } from "../ui";
+import { cardPressedStyle, continuousCorners, tabularNumsStyle } from "../ui/glass";
 import { PosterImage } from "../components/PosterImage";
 
 export interface DownloadCollection {
@@ -204,7 +205,7 @@ export function DownloadsPage() {
   const completedTotal = () => downloads().filter((d) => d.status === "completed").length;
 
   return (
-    <Scroll class="flex-1 w-full" style={pageMotion.style}>
+    <Scroll class="flex-1 w-full" style={pageMotion.style} onScroll={(e) => updatePageScroll(e.offset.y)}>
       <View class="mx-auto w-full max-w-[1400px] gap-6 px-8 pb-12 pt-24">
         {/* Masthead */}
         <View class="flex-row flex-wrap items-center justify-between gap-4">
@@ -304,14 +305,16 @@ export function DownloadsPage() {
                 return (
                   <View testID={`download-booklet-${keyAccessor()}`} class="relative w-full min-w-0 pb-2 pr-2">
                     {/* Layered paper-edge silhouettes creating a printed magazine-issue stack */}
-                    <View class="absolute bottom-0 left-2 right-0 top-2 rounded-(--radius-lg) border border-border/55 bg-card/35" />
-                    <View class="absolute bottom-1 left-1 right-1 top-1 rounded-(--radius-lg) border border-border/80 bg-card/65" />
+                    <View style={continuousCorners} class="absolute bottom-0 left-2 right-0 top-2 rounded-(--radius-lg) border border-border/55 bg-card/35" />
+                    <View style={continuousCorners} class="absolute bottom-1 left-1 right-1 top-1 rounded-(--radius-lg) border border-border/80 bg-card/65" />
 
                     <Surface class="relative overflow-hidden border border-border p-0">
                       <BaseButton
                         testID={`download-booklet-open-${keyAccessor()}`}
                         accessibilityLabel={`打开离线合集 ${keyAccessor()}`}
                         onPress={() => openedCollectionKey.set(keyAccessor())}
+                        style={springTransformStyle()}
+                        activeStyle={cardPressedStyle(0.985)}
                         class={`w-full text-left ${MOTION_CLASS.controlPress}`}
                       >
                         <View class="flex-row items-stretch">
@@ -343,7 +346,7 @@ export function DownloadsPage() {
                                 {col()?.title ?? keyAccessor()}
                               </Text>
 
-                              <Text class="font-mono text-xs text-muted-foreground">
+                              <Text style={tabularNumsStyle} class="font-mono text-xs text-muted-foreground">
                                 {`${formatBytes(col()?.totalBytes ?? 0)} · 已就绪 ${col()?.completedCount ?? 0} / ${col()?.tasks.length ?? 0} 集`}
                               </Text>
                             </View>

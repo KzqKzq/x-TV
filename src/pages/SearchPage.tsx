@@ -14,8 +14,9 @@ import {
   searchReport,
   sources,
 } from "../store";
-import { MOTION_CLASS, createPageMotion, playStaggerEntrance } from "../motion";
+import { MOTION_CLASS, createPageMotion, playStaggerEntrance, springTransformStyle, updatePageScroll } from "../motion";
 import { Badge, Button, Empty, Icon, Input, Skeleton, Surface } from "../ui";
+import { cardPressedStyle } from "../ui/glass";
 import { PosterImage } from "../components/PosterImage";
 
 /** Multi-source aggregated CMS search page with grouped results & instant playback. */
@@ -42,7 +43,7 @@ export function SearchPage() {
   const enabledSourceCount = () => sources().filter((s) => s.enabled).length;
 
   return (
-    <Scroll class="flex-1 w-full" style={pageMotion.style}>
+    <Scroll class="flex-1 w-full" style={pageMotion.style} onScroll={(e) => updatePageScroll(e.offset.y)}>
       <View class="mx-auto w-full max-w-6xl gap-6 px-8 pb-12 pt-24">
         {/* Search header & capsule search bar */}
         <View class="gap-3">
@@ -179,6 +180,8 @@ export function SearchPage() {
                     <BaseButton
                       testID={`search-group-${group.key}`}
                       onPress={() => openDetailGroup(group)}
+                      style={springTransformStyle()}
+                      activeStyle={cardPressedStyle(0.985)}
                       class={`flex-row gap-3 text-left ${MOTION_CLASS.controlPress}`}
                     >
                       <PosterImage

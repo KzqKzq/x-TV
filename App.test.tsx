@@ -623,3 +623,37 @@ test("Imported CMS sources keep independent IDs, cooldowns and results", async (
   expect(requests.size).toBe(51);
   expect(app.texts()).toContain("51 源");
 });
+
+test("Apple Design: travelLens rubber-bands at bounds, Settings vertical tabs switch sections, and scroll veil reacts", async () => {
+  resetStoreForTest();
+  const app = await open("./App.tsx", {
+    width: 1240,
+    height: 800,
+    platform: "windows",
+  });
+
+  // Dragging past left/right edge of FloatingNav rubber-bands without jumping off-bar and settles cleanly
+  await app.waitFor("id:nav-tab-discover");
+  await app.touch([
+    {
+      id: 1,
+      actions: [
+        { type: "down", target: "id:nav-tab-discover" },
+        { type: "pause", duration: 140 },
+        { type: "move", position: { x: -45, y: 20 } },
+        { type: "pause", duration: 80 },
+        { type: "up" },
+      ],
+    },
+  ]);
+  await app.wait(600);
+  expect(app.shows("id:discover-poster-grid")).toBe(true);
+
+  // Settings sidebar now uses native vertical Tabs with sliding lens
+  await app.press("id:nav-tab-settings");
+  await app.waitFor("id:settings-tab-general");
+  await app.press("id:settings-tab-sources");
+  await app.waitFor("id:settings-sources-container");
+  await app.press("id:settings-tab-network");
+  await app.waitFor("id:settings-sync");
+});

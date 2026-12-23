@@ -5,7 +5,7 @@ import {
   navigate,
   playHistoryRecord,
 } from "../store";
-import { createPageMotion } from "../motion";
+import { createPageMotion, updatePageScroll } from "../motion";
 import {
   Badge,
   Button,
@@ -18,6 +18,7 @@ import {
   confirmAction,
   showToast,
 } from "../ui";
+import { tabularNumsStyle } from "../ui/glass";
 import { PosterImage } from "../components/PosterImage";
 import { formatTimecode } from "../components/PlayerViewport";
 
@@ -58,7 +59,7 @@ export function HistoryPage() {
   };
 
   return (
-    <Scroll class="flex-1 w-full" style={pageMotion.style}>
+    <Scroll class="flex-1 w-full" style={pageMotion.style} onScroll={(e) => updatePageScroll(e.offset.y)}>
       <View class="mx-auto w-full max-w-6xl gap-6 px-8 pb-12 pt-24">
         <View class="flex-row flex-wrap items-center justify-between gap-4">
           <View class="flex-row items-center gap-3">
@@ -135,7 +136,7 @@ export function HistoryPage() {
                       <Text class="line-clamp-1 text-sm font-semibold text-foreground">
                         {rec.title}
                       </Text>
-                      <Text class="line-clamp-1 text-xs text-muted-foreground">
+                      <Text style={tabularNumsStyle} class="line-clamp-1 text-xs text-muted-foreground">
                         {`${rec.episodeTitle} · ${formatTimecode(rec.positionSec)} / ${formatTimecode(
                           rec.durationSec,
                         )}`}

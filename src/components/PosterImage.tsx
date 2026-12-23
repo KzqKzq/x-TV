@@ -1,6 +1,7 @@
 import { Image, Text, View, effect, signal } from "nsh";
 import { buildProxiedImageUrl } from "../services/nativeBridge";
 import { Icon } from "../ui";
+import { continuousCorners } from "../ui/glass";
 
 /** Cinema poster cover with Rust anti-hotlink proxy support, proxy retry, and monochrome fallback. */
 export function PosterImage(props: {
@@ -20,7 +21,7 @@ export function PosterImage(props: {
   });
 
   return (
-    <View class={`relative overflow-hidden bg-muted ${props.class ?? ""}`}>
+    <View style={continuousCorners} class={`relative overflow-hidden bg-muted ${props.class ?? ""}`}>
       <If
         when={Boolean(resolvedSrc())}
         else={
