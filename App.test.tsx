@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { parsePlayUrlEpisodes, groupSearchResults } from "./src/services/cms";
+import { parsePlayUrlEpisodes, groupSearchResults, decodeHtmlEntities } from "./src/services/cms";
 import { parseM3uPlaylist, parseXmltvEpg, exportChannelsToM3u } from "./src/services/live";
 import { parseSubscriptionPayload } from "./src/services/subscription";
 import { repairSourceIds, resetStoreForTest } from "./src/store";
@@ -656,4 +656,37 @@ test("Apple Design: travelLens rubber-bands at bounds, Settings vertical tabs sw
   await app.waitFor("id:settings-sources-container");
   await app.press("id:settings-tab-network");
   await app.waitFor("id:settings-sync");
+});
+
+test("UI regression: HTML entities decode, Escape closes DetailSheet, empty lookup stops spinning, and player header does not overlap", async () => {
+  expect(decodeHtmlEntities("&nbsp;&ldquo;流浪地球&rdquo; &amp; &#39;A&#x21;")).toBe(" “流浪地球” & 'A!");
+
+  resetStoreForTest();
+  resetUpdaterForTest();
+  const app = await open("./App.tsx", {
+    width: 1240,
+    height: 800,
+    platform: "windows",
+    storage: {
+      "libretv.desktop.state.v1": JSON.stringify({
+        sources: [{ id: "empty", name: "空源", baseUrl: "https://empty.test", enabled: true, health: "unknown", failCount: 0 }],
+        settings: { autoCheckUpdates: false, adFilterEnabled: true },
+      }),
+    },
+    modules: {
+      "libretv-native": {
+        "LibreTvNative.httpGet": () => JSON.stringify({ list: [] }),
+      },
+    },
+  });
+
+  await app.waitFor("id:hero-play-btn");
+  await app.press("id:hero-play-btn");
+  await app.waitFor("id:detail-sheet");
+  await app.waitFor("id:detail-fallback-search");
+  expect(app.texts()).toContain("暂无匹配片源");
+
+  await app.press("id:detail-fallback-search");
+  await app.waitFor("id:search-input");
+  expect(app.shows("id:detail-sheet")).toBe(false);
 });

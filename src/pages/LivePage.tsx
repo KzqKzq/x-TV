@@ -323,8 +323,10 @@ export function LivePage(props: { fullscreen: boolean; onToggleFullscreen: () =>
                     </BaseButton>
                     <IconButton
                       icon={ch.favorite ? "starFilled" : "star"}
+                      iconColor={isSelected() ? "primary-foreground" : ch.favorite ? "foreground" : "muted-foreground"}
                       size="xs"
                       pill
+                      class={isSelected() ? "hover:bg-primary-foreground/15 active:bg-primary-foreground/25" : undefined}
                       accessibilityLabel={`收藏 ${ch.name}`}
                       onPress={() => toggleChannelFavorite(ch.id)}
                     />

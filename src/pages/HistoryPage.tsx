@@ -35,7 +35,7 @@ export function HistoryPage() {
   const visibleRecords = computed(() => {
     const q = query().trim().toLowerCase();
     return history().filter((rec) => {
-      if (filterMode() === "unfinished" && rec.positionSec >= rec.durationSec * 0.92) {
+      if (filterMode() === "unfinished" && rec.durationSec > 0 && rec.positionSec >= rec.durationSec * 0.92) {
         return false;
       }
       if (q && !rec.title.toLowerCase().includes(q) && !rec.sourceName.toLowerCase().includes(q)) {
@@ -137,9 +137,9 @@ export function HistoryPage() {
                         {rec.title}
                       </Text>
                       <Text style={tabularNumsStyle} class="line-clamp-1 text-xs text-muted-foreground">
-                        {`${rec.episodeTitle} · ${formatTimecode(rec.positionSec)} / ${formatTimecode(
-                          rec.durationSec,
-                        )}`}
+                        {rec.durationSec > 0
+                          ? `${rec.episodeTitle} · ${formatTimecode(rec.positionSec)} / ${formatTimecode(rec.durationSec)}`
+                          : `${rec.episodeTitle} · ${formatTimecode(rec.positionSec)}`}
                       </Text>
                       <Text class="line-clamp-1 text-xs text-muted-foreground">
                         {rec.sourceName}

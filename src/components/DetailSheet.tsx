@@ -2,7 +2,10 @@ import { Scroll, Text, View, computed, effect, signal } from "nsh";
 import {
   closeDetailSheet,
   detailGroup,
+  detailSearching,
   enqueueDownload,
+  navigate,
+  performSearch,
   playVodItem,
   sources,
 } from "../store";
@@ -67,7 +70,9 @@ export function DetailSheet() {
                       label={
                         group().sources.length > 0
                           ? `${group().sources.length} 个可用片源`
-                          : "检索片源中..."
+                          : detailSearching()
+                            ? "检索片源中..."
+                            : "暂无匹配片源"
                       }
                     />
                   </View>
@@ -120,14 +125,42 @@ export function DetailSheet() {
             <If
               when={group().sources.length > 0}
               else={
-                <View class="items-center py-4">
-                  <Spinner
-                    label={
-                      sources().some((s) => s.enabled)
-                        ? "正在查找片源…"
-                        : "当前无启用的点播源，请前往设置启用"
+                <View class="items-center gap-3 py-4">
+                  <If
+                    when={detailSearching()}
+                    else={
+                      <View class="items-center gap-2.5">
+                        <Text class="text-xs text-muted-foreground">
+                          {sources().some((s) => s.enabled)
+                            ? "当前启用片源未匹配到该影片，可尝试在搜索页更换关键词或片源。"
+                            : "当前无启用的点播源，请前往设置启用"}
+                        </Text>
+                        <Button
+                          size="sm"
+                          pill
+                          variant="outline"
+                          icon="search"
+                          testID="detail-fallback-search"
+                          onPress={() => {
+                            const title = group().title;
+                            closeDetailSheet();
+                            navigate("search");
+                            void performSearch(title);
+                          }}
+                        >
+                          去搜索页查找
+                        </Button>
+                      </View>
                     }
-                  />
+                  >
+                    <Spinner
+                      label={
+                        sources().some((s) => s.enabled)
+                          ? "正在查找片源…"
+                          : "当前无启用的点播源，请前往设置启用"
+                      }
+                    />
+                  </If>
                 </View>
               }
             >

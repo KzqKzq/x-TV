@@ -26,6 +26,7 @@ import { HistoryPage } from "./pages/HistoryPage";
 import { DownloadsPage } from "./pages/DownloadsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { Toaster } from "./ui";
+import { dismissTopDialog } from "./ui/Dialog";
 import { UpdateModal } from "./components/UpdateModal";
 
 /** Root desktop view rendered inside Window; reusable directly in headless `nsh test` suites. */
@@ -60,7 +61,10 @@ export function LibreTvRoot() {
     if (fullscreen()) win.setMode(previousMode);
   };
   // NSH reserves F11 for its native fullscreen action; binding it throws on Windows.
-  const unbindEscape = keymap.bind("Escape", exitFullscreen);
+  const unbindEscape = keymap.bind("Escape", () => {
+    if (dismissTopDialog()) return;
+    exitFullscreen();
+  });
 
   // Global keyboard shortcuts matching LibreTV Windows UX specification
   const unbindSearch = keymap.bind("Mod+k", () => navigate("search"));

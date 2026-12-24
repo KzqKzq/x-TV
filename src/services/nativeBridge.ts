@@ -123,6 +123,9 @@ export function buildProxiedImageUrl(
     return rawUrl;
   }
   let target = rawUrl;
+  if (target.startsWith("http://lain.bgm.tv/")) {
+    target = `https://${target.slice("http://".length)}`;
+  }
   if (options?.hd) {
     if (target.includes("doubanio.com/view/photo/")) {
       target = target.replace(/\/view\/photo\/[^/]+\/public\//, "/view/photo/l/public/");
@@ -137,6 +140,11 @@ export function buildProxiedImageUrl(
     const stable = target.replace(/\/\/img\d\.doubanio\.com/, "//img3.doubanio.com");
     return `${origin}/stream?url=${encodeURIComponent(stable)}&ref=${encodeURIComponent(
       "https://movie.douban.com/",
+    )}`;
+  }
+  if (target.includes("lain.bgm.tv")) {
+    return `${origin}/stream?url=${encodeURIComponent(target)}&ref=${encodeURIComponent(
+      "https://bgm.tv/",
     )}`;
   }
   if (options?.proxyAll) {

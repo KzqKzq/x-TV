@@ -108,9 +108,44 @@ export function parsePlayUrlEpisodes(playFromRaw?: string, playUrlRaw?: string):
   return episodes;
 }
 
+const HTML_ENTITY_MAP: Record<string, string> = {
+  nbsp: " ",
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: "\"",
+  apos: "'",
+  ldquo: "“",
+  rdquo: "”",
+  lsquo: "‘",
+  rsquo: "’",
+  mdash: "—",
+  ndash: "–",
+  hellip: "…",
+  middot: "·",
+};
+
+/** Decodes common named and numeric HTML entities returned by Apple CMS APIs. */
+export function decodeHtmlEntities(raw: string): string {
+  return raw.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (full, entity: string) => {
+    if (entity.startsWith("#x") || entity.startsWith("#X")) {
+      const code = Number.parseInt(entity.slice(2), 16);
+      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : full;
+    }
+    if (entity.startsWith("#")) {
+      const code = Number.parseInt(entity.slice(1), 10);
+      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : full;
+    }
+    return HTML_ENTITY_MAP[entity.toLowerCase()] ?? full;
+  });
+}
+
 function stripHtmlTags(raw?: string): string {
   if (!raw) return "";
-  return raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  return decodeHtmlEntities(raw.replace(/<[^>]+>/g, " "))
+    .replace(/\u00a0/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function mapCmsEntry(entry: CmsListEntry, source: VodSource, latencyMs?: number): VodItem {

@@ -1,11 +1,21 @@
 import type { JSX } from "nsh";
-import { Text, View, createMotion, effect, reduceMotion } from "nsh";
+import { Text, View, cleanup, createMotion, effect, reduceMotion } from "nsh";
 import { AlertDialog, Dialog as BaseDialog } from "nsh/base";
 import { continuousCorners } from "./glass";
 import { IconButton } from "./Button";
 import { LiquidGlassBackdrop } from "./LiquidGlass";
 
 export { AlertDialog };
+
+const openDismissStack: Array<() => void> = [];
+
+/** Dismisses the topmost open dismissible Dialog; returns true if one was closed. */
+export function dismissTopDialog(): boolean {
+  const top = openDismissStack[openDismissStack.length - 1];
+  if (!top) return false;
+  top();
+  return true;
+}
 
 /** Floating Apple Liquid Glass modal dialog built on `nsh/base` Dialog with materialize spring entrance. */
 export function Dialog(props: {
@@ -22,6 +32,24 @@ export function Dialog(props: {
 }) {
   const surfaceMotion = createMotion({
     initial: { opacity: 0, scale: 0.96, translateY: 8 },
+  });
+
+  const handleEscapeClose = () => {
+    if (props.dismissible !== false) props.onClose();
+  };
+
+  effect(() => {
+    const idx = openDismissStack.indexOf(handleEscapeClose);
+    if (props.open && props.dismissible !== false) {
+      if (idx === -1) openDismissStack.push(handleEscapeClose);
+    } else if (idx !== -1) {
+      openDismissStack.splice(idx, 1);
+    }
+  });
+
+  cleanup(() => {
+    const idx = openDismissStack.indexOf(handleEscapeClose);
+    if (idx !== -1) openDismissStack.splice(idx, 1);
   });
 
   effect(() => {

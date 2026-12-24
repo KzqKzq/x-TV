@@ -121,6 +121,7 @@ export function IconButton(props: {
   icon: IconName;
   accessibilityLabel: string;
   variant?: ButtonVariant;
+  iconColor?: SemanticColorToken;
   size?: ButtonSize;
   pill?: boolean;
   selected?: boolean;
@@ -153,7 +154,7 @@ export function IconButton(props: {
         <LiquidGlassBackdrop tinted={tinted(variant())} pill={props.pill || variant() === "glass"} radius={10} />
       </If>
       <View class="items-center justify-center">
-        <Icon name={props.icon} size={sz().icon} color={ICON_COLOR[variant()]} />
+        <Icon name={props.icon} size={sz().icon} color={props.iconColor ?? ICON_COLOR[variant()]} />
       </View>
     </BaseButton>
   );

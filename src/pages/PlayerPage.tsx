@@ -51,7 +51,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
   const isPlaying = signal(true);
   const isMuted = signal(false);
   const currentSec = signal(0);
-  const durationSec = signal(2700);
+  const durationSec = signal(0);
   const resolutionLabel = signal<string>("");
   const playbackRate = signal(settings().defaultPlaybackRate);
   const volume = signal(settings().defaultVolume);
@@ -93,6 +93,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
     if (!url) return;
     const sess = playerSession();
     currentSec.set(sess?.resumePositionSec ?? 0);
+    durationSec.set(0);
     resolutionLabel.set("");
     skippedIntroOnce = false;
   });
@@ -200,19 +201,19 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
             {/* Left Stage + Native Transport HUD Bar */}
             <View class="flex-1 flex-col bg-stage">
               {/* Header meta bar above WebView2 */}
-              <View desktop={{ windowDrag: true }} class="h-14 flex-row items-center justify-between border-b border-border/30 bg-stage px-3" style={{ display: props.fullscreen ? "none" : "flex", paddingRight: win.titleBar().right + 12 }}>
-                <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+              <View desktop={{ windowDrag: true }} class="h-14 flex-row items-center justify-between gap-3 border-b border-border/30 bg-stage px-3" style={{ display: props.fullscreen ? "none" : "flex", paddingRight: win.titleBar().right + 12 }}>
+                <View class="min-w-0 flex-1 flex-row items-center gap-2">
                   <IconButton icon="chevronLeft" variant="glass" pill size="md" accessibilityLabel="返回探索" testID="player-back" onPress={() => navigate("discover")} />
                   <Text class="min-w-0 flex-1 line-clamp-1 text-sm font-semibold text-stage-foreground">
                     {sess().title}
                   </Text>
-                  <Badge variant="neutral" label={currentEpisode()?.title ?? "正片"} testID="player-episode-badge" />
-                  <Badge variant="neutral" label={sess().sourceName} />
+                  <Badge variant="neutral" label={currentEpisode()?.title ?? "正片"} testID="player-episode-badge" class="shrink-0" />
+                  <Badge variant="neutral" label={sess().sourceName} class="shrink-0" />
                   <If when={resolutionLabel()}>
-                    {(res) => <Badge variant="primary" label={res()} />}
+                    {(res) => <Badge variant="primary" label={res()} class="shrink-0" />}
                   </If>
                   <If when={settings().adFilterEnabled}>
-                    <Badge variant="success" label="去广告" />
+                    <Badge variant="success" label="去广告" class="shrink-0" />
                   </If>
                 </View>
 
@@ -282,7 +283,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                       class="flex-1"
                     />
                     <Text style={tabularNumsStyle} class="w-16 text-right font-mono text-xs text-muted-foreground">
-                      {formatTimecode(durationSec())}
+                      {durationSec() > 0 ? formatTimecode(durationSec()) : "--:--"}
                     </Text>
                   </View>
 
@@ -413,7 +414,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
 
             {/* Right Docked Control Drawer (never overlaps WebView2 HWND) */}
             <If when={playerSidebarOpen() && !props.fullscreen}>
-              <GlassSurface class="w-80 border-l border-border pt-14" strength="strong" testID="player-sidebar">
+              <GlassSurface class="w-80 border-l border-border" strength="strong" testID="player-sidebar">
                 <View class="border-b border-border p-3">
                   <Tabs variant="pill" class="w-full justify-between">
                     <Tab

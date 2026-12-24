@@ -109,6 +109,7 @@ export const searchReport = signal("");
 let searchRequestId = 0;
 export const searchError = signal<string | null>(null);
 export const detailGroup = signal<AggregatedSearchGroup | null>(null);
+export const detailSearching = signal(false);
 
 export const playerSession = signal<PlayerSession | null>(null);
 export const playerSidebarOpen = signal(false);
@@ -254,6 +255,7 @@ export function toggleQuickTheme(): void {
 }
 
 export function navigate(route: NavRoute): void {
+  if (detailGroup()) closeDetailSheet();
   if (activeRoute() === route) return;
   layoutEase();
   activeRoute.set(route);
@@ -376,29 +378,38 @@ export async function openDetailFromCard(card: DiscoverCard): Promise<void> {
     sources: [],
   };
   detailGroup.set(placeholderGroup);
+  detailSearching.set(true);
 
   // Trigger multi-source lookup in background and enrich detail sheet if matched
   const cleanQuery = card.title.split(" · ")[0].trim();
-  const groups = await searchAggregated(sources(), cleanQuery, {
-    onSourceSuccess: (id, ms) => updateSourceHealth(id, true, ms),
-    onSourceFailure: (id) => updateSourceHealth(id, false),
-  });
-  if (detailGroup()?.key === placeholderGroup.key && groups.length > 0) {
-    const best = groups[0];
-    detailGroup.set({
-      ...placeholderGroup,
-      sources: best.sources,
-      remarks: best.remarks || placeholderGroup.remarks,
-      description: placeholderGroup.description || best.description,
+  try {
+    const groups = await searchAggregated(sources(), cleanQuery, {
+      onSourceSuccess: (id, ms) => updateSourceHealth(id, true, ms),
+      onSourceFailure: (id) => updateSourceHealth(id, false),
     });
+    if (detailGroup()?.key === placeholderGroup.key && groups.length > 0) {
+      const best = groups[0];
+      detailGroup.set({
+        ...placeholderGroup,
+        sources: best.sources,
+        remarks: best.remarks || placeholderGroup.remarks,
+        description: placeholderGroup.description || best.description,
+      });
+    }
+  } finally {
+    if (detailGroup()?.key === placeholderGroup.key) {
+      detailSearching.set(false);
+    }
   }
 }
 
 export function openDetailGroup(group: AggregatedSearchGroup): void {
+  detailSearching.set(false);
   detailGroup.set(group);
 }
 
 export function closeDetailSheet(): void {
+  detailSearching.set(false);
   detailGroup.set(null);
 }
 
@@ -425,15 +436,13 @@ export async function playVodItem(
   }
 
   const safeEp = Math.max(0, Math.min(episodeIndex, Math.max(0, hydrated.episodes.length - 1)));
-  const existingHist =
-    resumeSec > 0
-      ? resumeSec
-      : history().find(
-          (h) =>
-            h.title === hydrated.title &&
-            h.sourceId === hydrated.sourceId &&
-            h.episodeIndex === safeEp,
-        )?.positionSec ?? 0;
+  const existingRec = history().find(
+    (h) =>
+      h.title === hydrated.title &&
+      h.sourceId === hydrated.sourceId &&
+      h.episodeIndex === safeEp,
+  );
+  const existingHist = resumeSec > 0 ? resumeSec : existingRec?.positionSec ?? 0;
 
   batch(() => {
     playerSession.set({
@@ -465,7 +474,7 @@ export async function playVodItem(
       episodeTitle: ep.title,
       totalEpisodes: hydrated.episodes.length || 1,
       positionSec: existingHist,
-      durationSec: 2700,
+      durationSec: existingRec?.durationSec ?? 0,
       updatedAt: Date.now(),
       streamUrl: ep.url,
     });
