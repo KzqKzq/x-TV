@@ -1,5 +1,5 @@
 import { sceneWgsl, searchSceneVisible } from "./ui/glassScene";
-import { Shader, shadersAvailable, reduceMotion, View, cleanup, colorScheme, computed, effect, keymap } from "nsh";
+import { Shader, shadersAvailable, reduceMotion, View, cleanup, colorScheme, computed, effect, keymap, signal } from "nsh";
 import { currentWindow, type WindowMode } from "nsh/desktop";
 import { checkForAppUpdates } from "./services/updater";
 import {
@@ -16,6 +16,8 @@ import {
   stepLiveChannel,
 } from "./store";
 import { FloatingNav } from "./components/FloatingNav";
+import { MobileTabBar } from "./components/MobileTabBar";
+import { isMobile, isMobileLayout } from "./platform";
 import { pageScrollY, resetPageScroll, springTransformStyle } from "./motion";
 import { DetailSheet } from "./components/DetailSheet";
 import { DiscoverPage } from "./pages/DiscoverPage";
@@ -37,20 +39,27 @@ export function LibreTvRoot() {
   // Scrollable results and posters need the live captured window behind them.
   effect(() => searchSceneVisible.set(showSearchCanvas() && !searchLoading() && !searchGroups().length && !searchHistory().length));
   const win = currentWindow();
-  const fullscreen = computed(() => win.state()?.mode === "fullScreen");
+  const mobileFullscreen = signal(false);
+  const fullscreen = computed(() => (isMobile ? mobileFullscreen() : win.state()?.mode === "fullScreen"));
   effect(() => {
     activeRoute();
     resetPageScroll();
+    if (isMobile) mobileFullscreen.set(false);
   });
   let previousMode: WindowMode = "normal";
   // Track non-fullscreen window mode reactively so native F11 entry also restores accurately on Esc.
   effect(() => {
+    if (isMobile) return;
     const mode = win.state()?.mode;
     if (mode === "normal" || mode === "maximized") {
       previousMode = mode;
     }
   });
   const toggleFullscreen = () => {
+    if (isMobile) {
+      mobileFullscreen.set(!mobileFullscreen());
+      return;
+    }
     if (fullscreen()) win.setMode(previousMode);
     else {
       previousMode = win.state()?.mode === "maximized" ? "maximized" : "normal";
@@ -58,6 +67,10 @@ export function LibreTvRoot() {
     }
   };
   const exitFullscreen = () => {
+    if (isMobile) {
+      if (mobileFullscreen()) mobileFullscreen.set(false);
+      return;
+    }
     if (fullscreen()) win.setMode(previousMode);
   };
   // NSH reserves F11 for its native fullscreen action; binding it throws on Windows.
@@ -134,18 +147,27 @@ export function LibreTvRoot() {
         </If>
       </View>
 
-      {/* Top floating Apple Liquid Glass navigation capsule + scroll-edge legibility mist */}
-      <View class="absolute inset-x-0 top-0 z-30" style={{ display: fullscreen() || (activeRoute() === "player" && Boolean(playerSession())) ? "none" : "flex" }}>
-        <View
-          class="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-background/85 via-background/35 to-transparent"
-          style={{
-            pointerEvents: "none",
-            opacity: Math.min(1, pageScrollY() / 48),
-            ...springTransformStyle(380, 38),
-          }}
-        />
-        <FloatingNav />
-      </View>
+      {/* Top floating Apple Liquid Glass navigation capsule on desktop */}
+      <If when={!isMobileLayout()}>
+        <View class="absolute inset-x-0 top-0 z-30" style={{ display: fullscreen() || (activeRoute() === "player" && Boolean(playerSession())) ? "none" : "flex" }}>
+          <View
+            class="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-background/85 via-background/35 to-transparent"
+            style={{
+              pointerEvents: "none",
+              opacity: Math.min(1, pageScrollY() / 48),
+              ...springTransformStyle(380, 38),
+            }}
+          />
+          <FloatingNav />
+        </View>
+      </If>
+
+      {/* Bottom native iOS TabBar / mobile dock */}
+      <If when={isMobileLayout() && !fullscreen() && !(activeRoute() === "player" && Boolean(playerSession()))}>
+        <View class="absolute inset-x-0 bottom-0 z-30">
+          <MobileTabBar />
+        </View>
+      </If>
 
       {/* Floating Detail Sheet, Update Popup & Global Toasts */}
       <DetailSheet />

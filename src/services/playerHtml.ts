@@ -107,7 +107,7 @@ export function buildCinemaPlayerHtml(): string {
   <feDisplacementMap in="SourceGraphic" in2="bevel" scale="22" xChannelSelector="R" yChannelSelector="G"/>
 </filter></svg>
 <div id="stage">
-  <video id="v" playsinline preload="auto" crossorigin="anonymous"></video>
+  <video id="v" playsinline webkit-playsinline="true" x-webkit-airplay="allow" preload="auto" crossorigin="anonymous"></video>
   <div id="idle" role="status" aria-live="polite"><span id="idle-label">正在连接片源…</span></div>
   <div id="hud" aria-label="全屏播放控制">
     <button id="toggle" aria-label="播放或暂停">播放</button>
@@ -394,6 +394,7 @@ export function buildCinemaPlayerHtml(): string {
         });
       } else {
         video.src = url;
+        video.load();
         video.onloadedmetadata = function() {
           applyMediaPrefs();
           if (startSec && startSec > 2 && !isLive) {
@@ -427,6 +428,11 @@ export function buildCinemaPlayerHtml(): string {
         document.exitPictureInPicture().catch(function() {});
       } else if (video.requestPictureInPicture) {
         video.requestPictureInPicture().catch(function() {});
+      } else if (video.webkitSetPresentationMode) {
+        try {
+          var nextMode = video.webkitPresentationMode === "picture-in-picture" ? "inline" : "picture-in-picture";
+          video.webkitSetPresentationMode(nextMode);
+        } catch (e) {}
       }
     }
   };

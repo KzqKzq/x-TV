@@ -1,6 +1,7 @@
 import { controlGlass, glassHover } from "../ui/glass";
-import { Scroll, Text, View, computed, effect, signal } from "nsh";
+import { Scroll, Text, View, computed, effect, safeArea, signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
+import { isMobileLayout, pageBottomInset } from "../platform";
 import {
   activeLiveChannelId,
   addAndFetchIptvSubscription,
@@ -102,10 +103,13 @@ export function LivePage(props: { fullscreen: boolean; onToggleFullscreen: () =>
   };
 
   return (
-    <View class={`flex-1 w-full flex-row bg-background ${props.fullscreen ? "" : "pt-20"}`}>
-      {/* Left: Live Video Stage + Native Zap Controls */}
-      <View class="flex-1 flex-col bg-stage">
-        <View class="flex-row items-center justify-between border-b border-border/30 bg-stage px-5 py-2.5" style={{ display: props.fullscreen ? "none" : "flex" }}>
+    <View
+      class={`flex-1 w-full ${isMobileLayout() ? "flex-col" : "flex-row"} bg-background ${props.fullscreen || isMobileLayout() ? "" : "pt-20"}`}
+      style={isMobileLayout() && !props.fullscreen ? { paddingTop: Math.max(8, safeArea().top), paddingBottom: pageBottomInset() - 12 } : undefined}
+    >
+      {/* Left / Top: Live Video Stage + Native Zap Controls */}
+      <View class={`${isMobileLayout() && !props.fullscreen ? "shrink-0" : "flex-1"} flex-col bg-stage`}>
+        <View class={`flex-row items-center justify-between border-b border-border/30 bg-stage ${isMobileLayout() ? "px-3 py-2" : "px-5 py-2.5"}`} style={{ display: props.fullscreen ? "none" : "flex" }}>
           <View class="flex-row items-center gap-2.5">
             <Badge variant="live" label="LIVE" />
             <Text class="text-sm font-semibold text-stage-foreground">
@@ -135,9 +139,9 @@ export function LivePage(props: { fullscreen: boolean; onToggleFullscreen: () =>
             if (ev.type === "exitFullscreen") props.onExitFullscreen();
             if (ev.type === "audio") isMuted.set(Boolean(ev.muted));
           }}
-          emptyLabel="请从右侧频道列表选择电视直播台"
+          emptyLabel="请从频道列表选择电视直播台"
           testID="live-player-viewport"
-          class="flex-1 w-full"
+          class={isMobileLayout() && !props.fullscreen ? "aspect-video w-full" : "flex-1 w-full"}
         />
 
         <View class="w-full flex-row justify-center px-3 py-2" style={{ display: props.fullscreen ? "none" : "flex" }}>
@@ -198,8 +202,12 @@ export function LivePage(props: { fullscreen: boolean; onToggleFullscreen: () =>
         </View>
       </View>
 
-      {/* Right Docked EPG & Channel Selector */}
-      <GlassSurface class="w-88 border-l border-border flex-col" strength="strong" style={{ display: props.fullscreen ? "none" : "flex" }}>
+      {/* Right / Bottom Docked EPG & Channel Selector */}
+      <GlassSurface
+        class={`${isMobileLayout() ? "flex-1 w-full border-t" : "w-88 border-l"} border-border flex-col`}
+        strength="strong"
+        style={{ display: props.fullscreen ? "none" : "flex" }}
+      >
         <View class="gap-3 border-b border-border p-4">
           <View class="flex-row items-center justify-between">
             <Text class="text-sm font-semibold text-foreground">

@@ -10,6 +10,7 @@ import {
   sources,
 } from "../store";
 import { MOTION_CLASS } from "../motion";
+import { isMobileLayout } from "../platform";
 import { Badge, Button, Dialog, Spinner, Tab, Tabs } from "../ui";
 import { PosterImage } from "./PosterImage";
 
@@ -46,13 +47,14 @@ export function DetailSheet() {
     >
       <If when={detailGroup()}>
         {(group) => (
+          <Scroll class="w-full" style={{ maxHeight: isMobileLayout() ? 520 : 540 }}>
           <View class="gap-4">
             {/* Top summary row */}
-            <View class="flex-row gap-4">
+            <View class="flex-row gap-3.5">
               <PosterImage
                 src={group().poster}
                 title={group().title}
-                class="h-44 w-32 rounded-(--radius-lg) border border-border shrink-0"
+                class={`${isMobileLayout() ? "h-32 w-22" : "h-44 w-32"} rounded-(--radius-lg) border border-border shrink-0`}
               />
               <View class="flex-1 justify-between gap-3">
                 <View class="gap-2">
@@ -85,7 +87,7 @@ export function DetailSheet() {
                   </If>
                 </View>
 
-                <View class="flex-row items-center gap-2">
+                <View class="flex-row flex-wrap items-center gap-2">
                   <Button
                     variant="primary"
                     pill
@@ -220,6 +222,7 @@ export function DetailSheet() {
               </View>
             </If>
           </View>
+          </Scroll>
         )}
       </If>
     </Dialog>

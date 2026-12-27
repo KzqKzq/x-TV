@@ -30,6 +30,7 @@ import {
   updateChecking,
 } from "../services/updater";
 import { createPageMotion, updatePageScroll } from "../motion";
+import { isMobileLayout, pageBottomInset, pageTopInset } from "../platform";
 import {
   Badge,
   Button,
@@ -118,29 +119,53 @@ export function SettingsPage() {
 
   return (
     <Scroll class="flex-1 w-full" style={pageMotion.style} onScroll={(e) => updatePageScroll(e.offset.y)}>
-      <View class="mx-auto w-full max-w-5xl px-8 pb-12 pt-24 gap-6">
+      <View
+        class={`mx-auto w-full max-w-5xl ${isMobileLayout() ? "px-4 gap-4" : "px-8 gap-6"}`}
+        style={{ paddingTop: pageTopInset(), paddingBottom: pageBottomInset() }}
+      >
         <Text style={{ letterSpacing: -0.3 }} class="text-xl font-semibold text-foreground">设置</Text>
-        <View class="flex-row items-start gap-10">
-          <Tabs
-            orientation="vertical"
-            variant="glass"
-            accessibilityLabel="设置分区"
-            class="w-44"
+        <View class={isMobileLayout() ? "flex-col gap-5" : "flex-row items-start gap-10"}>
+          <If
+            when={!isMobileLayout()}
+            else={
+              <Scroll horizontal scrollbar={false} class="w-full">
+                <Tabs variant="pill" accessibilityLabel="设置分区">
+                  {sections.map(([id, title, icon]) => (
+                    <Tab
+                      icon={icon}
+                      iconSize={15}
+                      testID={`settings-tab-${id}`}
+                      selected={section() === id}
+                      onPress={() => section.set(id)}
+                    >
+                      {title}
+                    </Tab>
+                  ))}
+                </Tabs>
+              </Scroll>
+            }
           >
-            {sections.map(([id, title, icon]) => (
-              <Tab
-                icon={icon}
-                iconSize={16}
-                tone="glass"
-                testID={`settings-tab-${id}`}
-                selected={section() === id}
-                onPress={() => section.set(id)}
-                class="h-10 w-full justify-start gap-3 px-4 rounded-full"
-              >
-                <Text class={section() === id ? "text-sm font-semibold text-foreground" : "text-sm text-muted-foreground"}>{title}</Text>
-              </Tab>
-            ))}
-          </Tabs>
+            <Tabs
+              orientation="vertical"
+              variant="glass"
+              accessibilityLabel="设置分区"
+              class="w-44"
+            >
+              {sections.map(([id, title, icon]) => (
+                <Tab
+                  icon={icon}
+                  iconSize={16}
+                  tone="glass"
+                  testID={`settings-tab-${id}`}
+                  selected={section() === id}
+                  onPress={() => section.set(id)}
+                  class="h-10 w-full justify-start gap-3 px-4 rounded-full"
+                >
+                  <Text class={section() === id ? "text-sm font-semibold text-foreground" : "text-sm text-muted-foreground"}>{title}</Text>
+                </Tab>
+              ))}
+            </Tabs>
+          </If>
           <View class="flex-1 min-w-0 gap-5">
             <If when={section() === "general"}>
               <View class="gap-1">

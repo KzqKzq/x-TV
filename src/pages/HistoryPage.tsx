@@ -6,6 +6,7 @@ import {
   playHistoryRecord,
 } from "../store";
 import { createPageMotion, updatePageScroll } from "../motion";
+import { isMobileLayout, pageBottomInset, pageTopInset } from "../platform";
 import {
   Badge,
   Button,
@@ -60,14 +61,17 @@ export function HistoryPage() {
 
   return (
     <Scroll class="flex-1 w-full" style={pageMotion.style} onScroll={(e) => updatePageScroll(e.offset.y)}>
-      <View class="mx-auto w-full max-w-6xl gap-6 px-8 pb-12 pt-24">
-        <View class="flex-row flex-wrap items-center justify-between gap-4">
+      <View
+        class={`mx-auto w-full max-w-6xl ${isMobileLayout() ? "gap-4 px-4" : "gap-6 px-8"}`}
+        style={{ paddingTop: pageTopInset(), paddingBottom: pageBottomInset() }}
+      >
+        <View class="flex-row flex-wrap items-center justify-between gap-3">
           <View class="flex-row items-center gap-3">
             <Text class="text-xl font-bold tracking-tight text-foreground">观看历史</Text>
             <Badge label={`${history().length} 条`} />
           </View>
 
-          <View class="flex-row items-center gap-2.5">
+          <View class="flex-row flex-wrap items-center gap-2">
             <Tabs variant="pill">
               <Tab selected={filterMode() === "all"} onPress={() => filterMode.set("all")}>
                 全部
@@ -87,7 +91,7 @@ export function HistoryPage() {
               leadingIcon="search"
               clearable
               pill
-              class="w-56"
+              class={isMobileLayout() ? "w-44" : "w-56"}
             />
 
             <Button
@@ -117,7 +121,7 @@ export function HistoryPage() {
         >
           <View
             class="grid w-full gap-4"
-            style={{ gridTemplateColumns: "repeat(auto-fill, minmax(380px, 1fr))" }}
+            style={{ gridTemplateColumns: isMobileLayout() ? "repeat(auto-fill, minmax(280px, 1fr))" : "repeat(auto-fill, minmax(380px, 1fr))" }}
           >
             {visibleRecords().map((rec) => {
               const pct =

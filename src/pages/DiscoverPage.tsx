@@ -14,10 +14,13 @@ import {
   openDetailFromCard,
   performSearch,
   playHistoryRecord,
+  playerSession,
   navigate,
+  toggleQuickTheme,
 } from "../store";
+import { isMobileLayout, pageBottomInset, pageTopInset } from "../platform";
 import { MOTION_CLASS, createPageMotion, playStaggerEntrance, springTransformStyle, updatePageScroll } from "../motion";
-import { Badge, Button, Empty, Icon, ProgressBar, Skeleton, Tab, Tabs } from "../ui";
+import { Badge, Button, Empty, Icon, IconButton, ProgressBar, Skeleton, Tab, Tabs } from "../ui";
 import { cardPressedStyle, continuousCorners, tabularNumsStyle } from "../ui/glass";
 import { buildProxiedImageUrl } from "../services/nativeBridge";
 import { PosterImage } from "../components/PosterImage";
@@ -81,11 +84,11 @@ export function DiscoverPage() {
 
   return (
     <Scroll class="flex-1 w-full" style={pageMotion.style} onScroll={(e) => updatePageScroll(e.offset.y)}>
-      <View class="pb-12">
+      <View style={{ paddingBottom: pageBottomInset() }}>
         {/* Full-bleed borderless Hero Banner */}
         <If when={activeHero()}>
           {(hero) => (
-            <View class="relative h-88 w-full overflow-hidden bg-muted">
+            <View class={`relative ${isMobileLayout() ? "h-76" : "h-88"} w-full overflow-hidden bg-muted`}>
               <If when={Boolean(hero().backdrop || hero().poster) && heroBgStage() !== "failed"}>
                 <Image
                   src={buildProxiedImageUrl(
@@ -112,9 +115,26 @@ export function DiscoverPage() {
               <View class="absolute inset-0 bg-gradient-to-t from-background via-background/30 to-transparent" />
               <View class="absolute inset-0 bg-gradient-to-r from-background/85 via-background/30 to-transparent" />
 
-              <View class="relative z-10 mx-auto h-full w-full max-w-[1400px] justify-end px-8 pb-6 pt-24">
+              <View
+                class={`relative z-10 mx-auto h-full w-full max-w-[1400px] justify-between ${isMobileLayout() ? "px-4 pb-5" : "justify-end px-8 pb-6 pt-24"}`}
+                style={isMobileLayout() ? { paddingTop: pageTopInset() } : undefined}
+              >
+                <If when={isMobileLayout()}>
+                  <View class="flex-row items-center justify-between gap-2">
+                    <Text class="text-sm font-bold tracking-tight text-foreground">x-TV</Text>
+                    <View class="flex-row items-center gap-1.5">
+                      <If when={Boolean(playerSession())}>
+                        <Button size="xs" pill variant="glass" icon="play" testID="mobile-now-playing-btn" onPress={() => navigate("player")}>
+                          正在播放
+                        </Button>
+                      </If>
+                      <IconButton icon="history" variant="glass" size="sm" pill testID="mobile-history-btn" accessibilityLabel="观看历史" onPress={() => navigate("history")} />
+                      <IconButton icon="sun" variant="glass" size="sm" pill testID="mobile-theme-btn" accessibilityLabel="切换主题" onPress={toggleQuickTheme} />
+                    </View>
+                  </View>
+                </If>
                 <View class="flex-row items-end justify-between gap-6">
-                  <View class="max-w-xl gap-2.5">
+                  <View class={`${isMobileLayout() ? "flex-1" : "max-w-xl"} gap-2`}>
                     <View class="flex-row items-center gap-2">
                       <Badge variant="primary" label={`★ ${hero().rating}`} />
                       <Text class="text-xs font-medium text-muted-foreground">
@@ -163,7 +183,8 @@ export function DiscoverPage() {
                     </View>
                   </View>
 
-                  {/* Compact spotlight switcher thumbnails */}
+                  {/* Compact spotlight switcher thumbnails (desktop/tablet) */}
+                  <If when={!isMobileLayout()}>
                   <View class="flex-row items-center gap-2">
                     {heroPool().map((item, idx) => {
                       const active = () => heroIndex() === idx;
@@ -184,13 +205,14 @@ export function DiscoverPage() {
                       );
                     })}
                   </View>
+                  </If>
                 </View>
               </View>
             </View>
           )}
         </If>
 
-        <View class="mx-auto w-full max-w-[1400px] gap-8 px-8 pt-2">
+        <View class={`mx-auto w-full max-w-[1400px] ${isMobileLayout() ? "gap-5 px-4" : "gap-8 px-8"} pt-2`}>
           {/* Continue Watching Strip */}
           <If when={history().length > 0}>
             <View class="gap-3">
@@ -279,8 +301,8 @@ export function DiscoverPage() {
               when={!discoverLoading()}
               else={
                 <View
-                  class="grid w-full gap-4"
-                  style={{ gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))" }}
+                  class={`grid w-full ${isMobileLayout() ? "gap-3" : "gap-4"}`}
+                  style={{ gridTemplateColumns: isMobileLayout() ? "repeat(auto-fill, minmax(106px, 1fr))" : "repeat(auto-fill, minmax(160px, 1fr))" }}
                 >
                   {[0, 1, 2, 3, 4, 5].map(() => (
                     <View class="w-full min-w-0 gap-2">
@@ -297,8 +319,8 @@ export function DiscoverPage() {
               >
                 <View
                   testID="discover-poster-grid"
-                  class="grid w-full gap-4"
-                  style={{ gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))" }}
+                  class={`grid w-full ${isMobileLayout() ? "gap-3" : "gap-4"}`}
+                  style={{ gridTemplateColumns: isMobileLayout() ? "repeat(auto-fill, minmax(106px, 1fr))" : "repeat(auto-fill, minmax(160px, 1fr))" }}
                 >
                   {discoverItems().map((card, idx) => {
                     const m = cardMotions[idx];

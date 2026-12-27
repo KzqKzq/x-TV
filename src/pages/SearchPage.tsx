@@ -15,6 +15,7 @@ import {
   sources,
 } from "../store";
 import { MOTION_CLASS, createPageMotion, playStaggerEntrance, springTransformStyle, updatePageScroll } from "../motion";
+import { isMobileLayout, pageBottomInset, pageTopInset } from "../platform";
 import { Badge, Button, Empty, Icon, Input, Skeleton, Surface } from "../ui";
 import { cardPressedStyle } from "../ui/glass";
 import { PosterImage } from "../components/PosterImage";
@@ -44,7 +45,10 @@ export function SearchPage() {
 
   return (
     <Scroll class="flex-1 w-full" style={pageMotion.style} onScroll={(e) => updatePageScroll(e.offset.y)}>
-      <View class="mx-auto w-full max-w-6xl gap-6 px-8 pb-12 pt-24">
+      <View
+        class={`mx-auto w-full max-w-6xl ${isMobileLayout() ? "gap-4 px-4" : "gap-6 px-8"}`}
+        style={{ paddingTop: pageTopInset(), paddingBottom: pageBottomInset() }}
+      >
         {/* Search header & capsule search bar */}
         <View class="gap-3">
           <View class="flex-row items-center justify-between">
@@ -112,7 +116,7 @@ export function SearchPage() {
         <If when={searchLoading()}>
           <View
             class="grid w-full gap-4"
-            style={{ gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))" }}
+            style={{ gridTemplateColumns: isMobileLayout() ? "repeat(auto-fill, minmax(280px, 1fr))" : "repeat(auto-fill, minmax(300px, 1fr))" }}
           >
             {[0, 1, 2, 3, 4, 5].map(() => (
               <Surface class="w-full min-w-0 gap-3">
@@ -167,7 +171,7 @@ export function SearchPage() {
 
             <View
               class="grid w-full gap-4"
-              style={{ gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))" }}
+              style={{ gridTemplateColumns: isMobileLayout() ? "repeat(auto-fill, minmax(280px, 1fr))" : "repeat(auto-fill, minmax(300px, 1fr))" }}
             >
               {searchGroups().map((group, idx) => {
                 const m = cardMotions[idx];

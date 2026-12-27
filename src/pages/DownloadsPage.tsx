@@ -16,6 +16,7 @@ import {
 } from "../store";
 import { getDownloadsRootDir } from "../services/downloader";
 import { MOTION_CLASS, createPageMotion, springTransformStyle, updatePageScroll } from "../motion";
+import { isMobileLayout, pageBottomInset, pageTopInset } from "../platform";
 import {
   Badge,
   Button,
@@ -206,7 +207,10 @@ export function DownloadsPage() {
 
   return (
     <Scroll class="flex-1 w-full" style={pageMotion.style} onScroll={(e) => updatePageScroll(e.offset.y)}>
-      <View class="mx-auto w-full max-w-[1400px] gap-6 px-8 pb-12 pt-24">
+      <View
+        class={`mx-auto w-full max-w-[1400px] ${isMobileLayout() ? "gap-4 px-4" : "gap-6 px-8"}`}
+        style={{ paddingTop: pageTopInset(), paddingBottom: pageBottomInset() }}
+      >
         {/* Masthead */}
         <View class="flex-row flex-wrap items-center justify-between gap-4">
           <View class="flex-row flex-wrap items-center gap-3">
@@ -227,12 +231,14 @@ export function DownloadsPage() {
               </Tab>
             </Tabs>
 
-            <View class="flex-row items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5">
-              <Icon name="folderOpen" size={13} color="muted-foreground" />
-              <Text class="line-clamp-1 max-w-xs font-mono text-xs text-muted-foreground">
-                {getDownloadsRootDir()}
-              </Text>
-            </View>
+            <If when={!isMobileLayout()}>
+              <View class="flex-row items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5">
+                <Icon name="folderOpen" size={13} color="muted-foreground" />
+                <Text class="line-clamp-1 max-w-xs font-mono text-xs text-muted-foreground">
+                  {getDownloadsRootDir()}
+                </Text>
+              </View>
+            </If>
           </View>
         </View>
 
@@ -256,7 +262,7 @@ export function DownloadsPage() {
           <View
             testID="downloads-booklet-grid"
             class="grid w-full gap-5"
-            style={{ gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))" }}
+            style={{ gridTemplateColumns: isMobileLayout() ? "repeat(auto-fill, minmax(280px, 1fr))" : "repeat(auto-fill, minmax(340px, 1fr))" }}
           >
             <Each of={filteredKeys()} key={(k) => k}>
               {(keyAccessor) => {

@@ -1,0 +1,125 @@
+name: Build & Release iOS (Unsigned IPA)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (defaults to the version in nsh.json)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios-ipa:
+    name: Build Unsigned iOS IPA (arm64)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust 1.97.1 (with aarch64-apple-ios)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.97.1
+          targets: aarch64-apple-ios
+
+      - name: Cache Cargo and NSH build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.nsh
+            .nsh/rust/target
+            ext/libretv-native/target
+          key: ${{ runner.os }}-nsh-0.8.1-ios-${{ hashFiles('rust-toolchain.toml', 'ext/libretv-native/rust-toolchain.toml', 'ext/libretv-native/Cargo.toml', 'ext/libretv-native/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-nsh-0.8.1-ios-
+
+      - name: Install NSH CLI
+        run: |
+          export NSH_VERSION=v0.8.1
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+
+      - name: Package unsigned iOS .ipa
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-}"
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          if [ -z "$TAG" ]; then
+            TAG="v$(python3 -c 'import json; print(json.load(open("nsh.json"))["version"])')"
+          fi
+          APP_VERSION="${TAG#v}"
+          echo "Packaging iOS unsigned IPA: tag=$TAG (app-version=$APP_VERSION)"
+
+          nsh package --target ios --app-version "$APP_VERSION"
+
+          mkdir -p dist
+          IPA_ASSET="x-TV-${TAG}-ios-arm64-unsigned.ipa"
+
+          # Locate produced .app bundle (or .ipa if already wrapped)
+          APP_BUNDLE="$(find .nsh/out -maxdepth 2 -name '*.app' -type d | head -n 1 || true)"
+          if [ -n "$APP_BUNDLE" ]; then
+            PLIST="$APP_BUNDLE/Info.plist"
+            if [ -f "$PLIST" ]; then
+              # Allow WKWebView to access local Rust loopback proxy (127.0.0.1) and HTTP streams
+              /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$PLIST" 2>/dev/null || true
+              /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST"
+              /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$PLIST"
+              /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST"
+            fi
+            rm -rf .nsh/ipa-stage
+            mkdir -p .nsh/ipa-stage/Payload
+            cp -R "$APP_BUNDLE" .nsh/ipa-stage/Payload/
+            (cd .nsh/ipa-stage && zip -qry "$GITHUB_WORKSPACE/dist/$IPA_ASSET" Payload)
+          else
+            EXISTING_IPA="$(find .nsh/out -maxdepth 2 -name '*.ipa' -type f | head -n 1 || true)"
+            if [ -z "$EXISTING_IPA" ]; then
+              echo "Expected .app or .ipa in .nsh/out, found:"
+              ls -la .nsh/out || true
+              exit 1
+            fi
+            cp "$EXISTING_IPA" "dist/$IPA_ASSET"
+          fi
+
+          (cd dist && shasum -a 256 "$IPA_ASSET" > SHA256SUMS-ios.txt)
+
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+          echo "IPA_ASSET=$IPA_ASSET" >> "$GITHUB_ENV"
+          if [[ "$TAG" == *"-"* ]]; then
+            echo "IS_PRERELEASE=true" >> "$GITHUB_ENV"
+          else
+            echo "IS_PRERELEASE=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: x-TV-ios-unsigned-ipa
+          path: |
+            dist/*.ipa
+            dist/SHA256SUMS-ios.txt
+
+      - name: Attach unsigned IPA to GitHub Release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: x-TV ${{ env.RELEASE_TAG }}
+          prerelease: ${{ env.IS_PRERELEASE == 'true' }}
+          files: |
+            dist/*.ipa
+            dist/SHA256SUMS-ios.txt

@@ -13,6 +13,7 @@ import {
   toggleQuickTheme,
 } from "../store";
 import { MOTION_CLASS, springTransformStyle } from "../motion";
+import { isMobile } from "../platform";
 import { GlassSurface, Icon, IconButton, Tab, Tabs, type IconName } from "../ui";
 import { LiquidGlassBackdrop } from "../ui/LiquidGlass";
 
@@ -141,7 +142,7 @@ export function FloatingNav(props: { onFocusSearch?: () => void }) {
             onPress={toggleQuickTheme}
           />
 
-          <If when={win.titleBar().left === 0 && win.titleBar().right === 0}>
+          <If when={!isMobile && win.titleBar().left === 0 && win.titleBar().right === 0}>
           <GlassSurface pill class="h-9 flex-row items-center gap-0.5 px-1">
             <View
               style={springTransformStyle()}

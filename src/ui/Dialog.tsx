@@ -1,6 +1,7 @@
 import type { JSX } from "nsh";
-import { Text, View, cleanup, createMotion, effect, reduceMotion } from "nsh";
+import { Text, View, cleanup, createMotion, effect, reduceMotion, windowSize } from "nsh";
 import { AlertDialog, Dialog as BaseDialog } from "nsh/base";
+import { isMobileLayout } from "../platform";
 import { continuousCorners } from "./glass";
 import { IconButton } from "./Button";
 import { LiquidGlassBackdrop } from "./LiquidGlass";
@@ -85,11 +86,15 @@ export function Dialog(props: {
       }}
       accessibilityLabel={props.title ?? "对话窗口"}
       backdropClass="bg-stage/30"
-      style={{ ...continuousCorners, ...surfaceMotion.style, maxHeight: 640 }}
-      class={`relative m-auto ${props.widthClass ?? "w-[540px]"} overflow-hidden rounded-2xl ${props.solid ? "border border-border bg-card" : ""}`}
+      style={{
+        ...continuousCorners,
+        ...surfaceMotion.style,
+        maxHeight: isMobileLayout() ? Math.max(360, windowSize().height - 96) : 640,
+      }}
+      class={`relative m-auto ${isMobileLayout() ? "w-[92%] max-w-[540px]" : props.widthClass ?? "w-[540px]"} overflow-hidden rounded-2xl ${props.solid ? "border border-border bg-card" : ""}`}
     >
       <If when={!props.solid}><LiquidGlassBackdrop radius={16} strength="strong" /></If>
-      <View testID={props.testID} class="relative gap-4 p-6">
+      <View testID={props.testID} class={`relative ${isMobileLayout() ? "gap-3 p-4" : "gap-4 p-6"}`}>
         <If when={props.title}>
           <View class="flex-row items-start justify-between gap-3">
             <View class="flex-1 gap-0.5">

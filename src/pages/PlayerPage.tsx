@@ -1,5 +1,6 @@
-import { Scroll, Text, View, computed, effect, signal } from "nsh";
+import { Scroll, Text, View, computed, effect, safeArea, signal } from "nsh";
 import { currentWindow } from "nsh/desktop";
+import { isMobileLayout } from "../platform";
 import {
   enqueueDownload,
   navigate,
@@ -197,22 +198,32 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
         }
       >
         {(sess) => (
-          <View class="flex-1 flex-row overflow-hidden">
-            {/* Left Stage + Native Transport HUD Bar */}
-            <View class="flex-1 flex-col bg-stage">
-              {/* Header meta bar above WebView2 */}
-              <View desktop={{ windowDrag: true }} class="h-14 flex-row items-center justify-between gap-3 border-b border-border/30 bg-stage px-3" style={{ display: props.fullscreen ? "none" : "flex", paddingRight: win.titleBar().right + 12 }}>
+          <View class={`flex-1 ${isMobileLayout() ? "flex-col" : "flex-row"} overflow-hidden`}>
+            {/* Left / Top Stage + Native Transport HUD Bar */}
+            <View class={`${isMobileLayout() && playerSidebarOpen() && !props.fullscreen ? "shrink-0" : "flex-1"} flex-col bg-stage`}>
+              {/* Header meta bar above WebView */}
+              <View
+                desktop={{ windowDrag: true }}
+                class="min-h-14 flex-row items-center justify-between gap-2 border-b border-border/30 bg-stage px-3"
+                style={{
+                  display: props.fullscreen ? "none" : "flex",
+                  paddingTop: isMobileLayout() ? Math.max(8, safeArea().top) : 0,
+                  paddingRight: isMobileLayout() ? 12 : win.titleBar().right + 12,
+                }}
+              >
                 <View class="min-w-0 flex-1 flex-row items-center gap-2">
                   <IconButton icon="chevronLeft" variant="glass" pill size="md" accessibilityLabel="返回探索" testID="player-back" onPress={() => navigate("discover")} />
                   <Text class="min-w-0 flex-1 line-clamp-1 text-sm font-semibold text-stage-foreground">
                     {sess().title}
                   </Text>
                   <Badge variant="neutral" label={currentEpisode()?.title ?? "正片"} testID="player-episode-badge" class="shrink-0" />
-                  <Badge variant="neutral" label={sess().sourceName} class="shrink-0" />
+                  <If when={!isMobileLayout()}>
+                    <Badge variant="neutral" label={sess().sourceName} class="shrink-0" />
+                  </If>
                   <If when={resolutionLabel()}>
                     {(res) => <Badge variant="primary" label={res()} class="shrink-0" />}
                   </If>
-                  <If when={settings().adFilterEnabled}>
+                  <If when={settings().adFilterEnabled && !isMobileLayout()}>
                     <Badge variant="success" label="去广告" class="shrink-0" />
                   </If>
                 </View>
@@ -220,7 +231,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                 <View class="shrink-0 flex-row items-center gap-1.5">
                   <IconButton icon="maximize" variant="glass" pill accessibilityLabel="全屏播放 (F11)" testID="player-header-fullscreen" onPress={props.onToggleFullscreen} />
                   <Button
-                    size="md"
+                    size={isMobileLayout() ? "sm" : "md"}
                     pill
                     variant="glass"
                     icon="panelLeft"
@@ -230,9 +241,9 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                       playerSidebarOpen.set(!playerSidebarOpen());
                     }}
                   >
-                    {playerSidebarOpen() ? "收起侧栏" : "选集与片源"}
+                    {playerSidebarOpen() ? "收起" : isMobileLayout() ? "选集" : "选集与片源"}
                   </Button>
-                  <If when={win.titleBar().right === 0}>
+                  <If when={!isMobileLayout() && win.titleBar().right === 0}>
                     <View class="ml-2 flex-row items-center gap-1 border-l border-border/50 pl-2">
                       <IconButton icon="minus" size="md" testID="player-window-minimize" accessibilityLabel="最小化窗口" onPress={() => win.minimize()} />
                       <IconButton icon="maximize" size="md" accessibilityLabel="最大化或还原窗口" onPress={() => win.setMode(win.state()?.mode === "maximized" ? "normal" : "maximized")} />
@@ -242,7 +253,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                 </View>
               </View>
 
-              {/* Dedicated WebView2 HWND Stage */}
+              {/* Dedicated WebView Stage */}
               <PlayerViewport
                 streamUrl={playableUrl()}
                 startSec={sess().resumePositionSec}
@@ -256,11 +267,17 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                 }}
                 onEvent={handleBridgeEvent}
                 testID="cinema-player-viewport"
-                class="flex-1 w-full"
+                class={isMobileLayout() && playerSidebarOpen() && !props.fullscreen ? "aspect-video w-full" : "flex-1 w-full"}
               />
 
               {/* Native Liquid Glass Transport Controls Strip docked below stage */}
-              <View class="w-full flex-row justify-center px-3 py-2" style={{ display: props.fullscreen ? "none" : "flex" }}>
+              <View
+                class="w-full flex-row justify-center px-3 py-2"
+                style={{
+                  display: props.fullscreen ? "none" : "flex",
+                  paddingBottom: isMobileLayout() && !playerSidebarOpen() ? Math.max(12, safeArea().bottom + 8) : 8,
+                }}
+              >
                 <GlassSurface strength="clear" testID="player-transport" class="w-full max-w-4xl gap-2.5 px-4 py-3">
                   {/* Seek Scrubber */}
                   <View class="flex-row items-center gap-3">
@@ -412,9 +429,14 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
               </View>
             </View>
 
-            {/* Right Docked Control Drawer (never overlaps WebView2 HWND) */}
+            {/* Right / Bottom Docked Control Drawer (never overlaps WebView) */}
             <If when={playerSidebarOpen() && !props.fullscreen}>
-              <GlassSurface class="w-80 border-l border-border" strength="strong" testID="player-sidebar">
+              <GlassSurface
+                class={isMobileLayout() ? "flex-1 w-full border-t border-border" : "w-80 border-l border-border"}
+                style={isMobileLayout() ? { paddingBottom: Math.max(8, safeArea().bottom) } : undefined}
+                strength="strong"
+                testID="player-sidebar"
+              >
                 <View class="border-b border-border p-3">
                   <Tabs variant="pill" class="w-full justify-between">
                     <Tab

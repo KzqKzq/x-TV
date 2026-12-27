@@ -690,3 +690,50 @@ test("UI regression: HTML entities decode, Escape closes DetailSheet, empty look
   await app.waitFor("id:search-input");
   expect(app.shows("id:detail-sheet")).toBe(false);
 });
+
+test("iOS mobile layout adapts navigation, dialogs, settings, and player for iPhone viewport", async () => {
+  resetStoreForTest();
+  resetUpdaterForTest();
+  const app = await open("./App.tsx", {
+    width: 393,
+    height: 852,
+    platform: "ios",
+    storage: {
+      "libretv.desktop.state.v1": JSON.stringify({
+        settings: { autoCheckUpdates: false, adFilterEnabled: true },
+        history: [{
+          id: "ios-test", title: "测试电影", sourceId: "s", sourceName: "本地", vodId: "1",
+          episodeIndex: 0, episodeTitle: "正片", totalEpisodes: 1, positionSec: 0, durationSec: 0,
+          updatedAt: Date.now(), streamUrl: "https://example.test/video.m3u8",
+        }],
+      }),
+    },
+  });
+
+  await app.waitFor("id:discover-poster-grid");
+  // Desktop top FloatingNav is hidden on iOS; native bottom TabBar is mounted
+  expect(app.shows("id:floating-nav-center")).toBe(false);
+  expect(app.shows("id:mobile-tab-bar")).toBe(true);
+  expect(app.shows("id:mobile-history-btn")).toBe(true);
+
+  // Open History via mobile header button, resume into Player, verify vertical drawer & back
+  await app.press("id:mobile-history-btn");
+  await app.waitFor("id:history-resume-ios-test");
+  await app.press("id:history-resume-ios-test");
+  await app.waitFor("id:cinema-player-viewport");
+  expect(app.shows("id:mobile-tab-bar")).toBe(false);
+  expect(app.shows("id:player-window-minimize")).toBe(false);
+  await app.press("id:player-toggle-sidebar");
+  await app.waitFor("id:player-sidebar");
+  const stage = app.layout("id:cinema-player-viewport")!;
+  const drawer = app.layout("id:player-sidebar")!;
+  expect(drawer.y >= stage.y + stage.height - 2).toBe(true);
+  await app.press("id:player-back");
+  await app.waitFor("id:mobile-tab-bar");
+
+  // DetailSheet fits cleanly within 393px iPhone width
+  await app.press("id:hero-play-btn");
+  await app.waitFor("id:detail-sheet");
+  const sheet = app.layout("id:detail-sheet")!;
+  expect(sheet.width <= 393).toBe(true);
+});
