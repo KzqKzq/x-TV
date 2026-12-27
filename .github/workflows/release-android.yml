@@ -1,0 +1,113 @@
+name: Build & Release Android (APK)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (defaults to the version in nsh.json)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    name: Build Android APK (arm64-v8a)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust 1.97.1 (with aarch64-linux-android)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.97.1
+          targets: aarch64-linux-android
+
+      - name: Cache Cargo and NSH build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.nsh
+            .nsh/rust/target
+            ext/libretv-native/target
+          key: ${{ runner.os }}-nsh-0.8.1-android-${{ hashFiles('rust-toolchain.toml', 'ext/libretv-native/rust-toolchain.toml', 'ext/libretv-native/Cargo.toml', 'ext/libretv-native/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-nsh-0.8.1-android-
+
+      - name: Install NSH CLI & Android runtime
+        run: |
+          sudo apt-get update && sudo apt-get install -y libclang-dev
+          if [ -n "${ANDROID_HOME:-}" ] && [ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" || true
+          fi
+          export NSH_VERSION=v0.8.1
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$HOME/.nsh/bin:$PATH"
+          nsh component add android
+
+      - name: Package Android APK
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-}"
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          if [ -z "$TAG" ]; then
+            TAG="v$(python3 -c 'import json; print(json.load(open("nsh.json"))["version"])')"
+          fi
+          APP_VERSION="${TAG#v}"
+          echo "Packaging Android APK: tag=$TAG (app-version=$APP_VERSION)"
+
+          nsh package --target android --abi arm64-v8a --app-version "$APP_VERSION"
+
+          mkdir -p dist
+          APK_FILE="$(find .nsh/out -maxdepth 2 -name '*.apk' -type f | head -n 1 || true)"
+          if [ -z "$APK_FILE" ]; then
+            echo "Expected an .apk in .nsh/out, found:"
+            ls -la .nsh/out || true
+            exit 1
+          fi
+
+          APK_ASSET="x-TV-${TAG}-android-arm64.apk"
+          cp "$APK_FILE" "dist/$APK_ASSET"
+          (cd dist && sha256sum "$APK_ASSET" > SHA256SUMS-android.txt)
+
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+          echo "APK_ASSET=$APK_ASSET" >> "$GITHUB_ENV"
+          if [[ "$TAG" == *"-"* ]]; then
+            echo "IS_PRERELEASE=true" >> "$GITHUB_ENV"
+          else
+            echo "IS_PRERELEASE=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: x-TV-android-apk
+          path: |
+            dist/*.apk
+            dist/SHA256SUMS-android.txt
+
+      - name: Attach Android APK to GitHub Release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: x-TV ${{ env.RELEASE_TAG }}
+          prerelease: ${{ env.IS_PRERELEASE == 'true' }}
+          files: |
+            dist/*.apk
+            dist/SHA256SUMS-android.txt

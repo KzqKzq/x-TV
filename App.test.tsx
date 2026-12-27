@@ -737,3 +737,28 @@ test("iOS mobile layout adapts navigation, dialogs, settings, and player for iPh
   const sheet = app.layout("id:detail-sheet")!;
   expect(sheet.width <= 393).toBe(true);
 });
+
+test("Android mobile layout renders Liquid Glass bottom dock and switches tabs cleanly", async () => {
+  resetStoreForTest();
+  resetUpdaterForTest();
+  const app = await open("./App.tsx", {
+    width: 412,
+    height: 915,
+    platform: "android",
+    storage: {
+      "libretv.desktop.state.v1": JSON.stringify({
+        settings: { autoCheckUpdates: false, adFilterEnabled: true },
+      }),
+    },
+  });
+
+  await app.waitFor("id:discover-poster-grid");
+  expect(app.shows("id:floating-nav-center")).toBe(false);
+  expect(app.shows("id:mobile-tab-bar")).toBe(true);
+  await app.press("id:mobile-tab-search");
+  await app.waitFor("id:search-input");
+  await app.press("id:mobile-tab-live");
+  await app.waitFor("id:live-player-viewport");
+  await app.press("id:mobile-tab-settings");
+  await app.waitFor("id:settings-tab-general");
+});

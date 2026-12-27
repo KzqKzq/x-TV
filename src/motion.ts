@@ -1,4 +1,5 @@
 import { Animated, LayoutAnimation, createMotion, reduceMotion, signal, type Motion, type ViewStyle } from "nsh";
+import { isMobile } from "./platform";
 
 /** App-wide motion duration tokens in milliseconds (per NSH Design Guides). */
 export const MOTION = {
@@ -80,7 +81,7 @@ export function layoutSpring(): void {
 /** Plays a staggered upward fade reveal across a list of UI-thread motion handles. */
 export function playStaggerEntrance(handles: Motion[], delayMs = 40): void {
   if (handles.length === 0) return;
-  if (reduceMotion()) {
+  if (reduceMotion() || isMobile) {
     for (const h of handles) {
       h.opacity.set(1);
       h.translateY.set(0);
@@ -104,6 +105,6 @@ export function playStaggerEntrance(handles: Motion[], delayMs = 40): void {
 /** Creates an entrance motion controller configured for page transitions. */
 export function createPageMotion(): Motion {
   return createMotion({
-    initial: { opacity: 0, translateY: 8 },
+    initial: isMobile ? { opacity: 1, translateY: 0 } : { opacity: 0, translateY: 8 },
   });
 }

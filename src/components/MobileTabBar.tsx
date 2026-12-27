@@ -3,7 +3,7 @@ import { Button as BaseButton } from "nsh/base";
 import { TabBar, type TabBarItem } from "nsh/mobile";
 import type { NavRoute } from "../types";
 import { activeRoute, downloads, navigate } from "../store";
-import { hapticSelection, isMobile } from "../platform";
+import { hapticSelection, isIOS } from "../platform";
 import { GlassSurface, Icon, type IconName } from "../ui";
 
 const MOBILE_TABS: Array<{ route: NavRoute; label: string; icon: IconName; sfSymbol: string }> = [
@@ -45,7 +45,7 @@ export function MobileTabBar() {
       badge: t.route === "downloads" && activeDownloads() > 0 ? String(activeDownloads()) : null,
     }));
 
-  if (isMobile) {
+  if (isIOS) {
     return (
       <View
         testID="mobile-tab-bar"

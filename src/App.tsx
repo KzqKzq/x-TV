@@ -1,6 +1,7 @@
 import { sceneWgsl, searchSceneVisible } from "./ui/glassScene";
 import { Shader, shadersAvailable, reduceMotion, View, cleanup, colorScheme, computed, effect, keymap, signal } from "nsh";
 import { currentWindow, type WindowMode } from "nsh/desktop";
+import { BackHandler } from "nsh/mobile";
 import { checkForAppUpdates } from "./services/updater";
 import {
   activeRoute,
@@ -79,6 +80,22 @@ export function LibreTvRoot() {
     exitFullscreen();
   });
 
+  // Android hardware / gesture back button support
+  const unbindAndroidBack = isMobile
+    ? BackHandler.on("press", () => {
+        if (dismissTopDialog()) return true;
+        if (fullscreen()) {
+          exitFullscreen();
+          return true;
+        }
+        if (activeRoute() !== "discover") {
+          navigate("discover");
+          return true;
+        }
+        return false;
+      })
+    : () => {};
+
   // Global keyboard shortcuts matching LibreTV Windows UX specification
   const unbindSearch = keymap.bind("Mod+k", () => navigate("search"));
   const unbindPrevCh = keymap.bind("Up", () => {
@@ -104,6 +121,7 @@ export function LibreTvRoot() {
     unbindNextCh();
     unbindBackCh();
     unbindEscape();
+    unbindAndroidBack();
   });
 
   return (

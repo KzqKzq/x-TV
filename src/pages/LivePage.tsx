@@ -120,12 +120,15 @@ export function LivePage(props: { fullscreen: boolean; onToggleFullscreen: () =>
             </If>
           </View>
 
-          <If when={schedule().current}>
-            {(prog) => (
-              <Text class="line-clamp-1 max-w-sm text-xs text-muted-foreground">
-                {`${prog().timeRange} · ${prog().title}`}
-              </Text>
-            )}
+          <If when={!isMobileLayout() && schedule().current}>
+            {() => {
+              const prog = schedule().current!;
+              return (
+                <Text class="line-clamp-1 max-w-sm text-xs text-muted-foreground">
+                  {`${prog.timeRange} · ${prog.title}`}
+                </Text>
+              );
+            }}
           </If>
         </View>
 
@@ -175,7 +178,7 @@ export function LivePage(props: { fullscreen: boolean; onToggleFullscreen: () =>
                 testID="live-last-channel"
                 onPress={jumpPreviousLiveChannel}
               >
-                切回上一台 (Backspace)
+                {isMobileLayout() ? "回看" : "切回上一台 (Backspace)"}
               </Button>
             </View>
 

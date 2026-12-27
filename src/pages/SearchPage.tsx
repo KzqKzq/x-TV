@@ -71,7 +71,7 @@ export function SearchPage() {
               leadingIcon="search"
               clearable
               pill
-              autoFocus
+              autoFocus={!isMobileLayout()}
               testID="search-input"
               class="flex-1 h-10"
             />
