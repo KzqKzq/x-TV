@@ -1,8 +1,8 @@
 {
   "name": "LibreTV",
   "id": "org.librespark.libretv.desktop",
-  "version": "0.2.1-beta.12",
-  "build": 14,
+  "version": "0.2.1-beta.13",
+  "build": 15,
   "icon": "assets/icon.png",
   "nsh": ">=0.8",
   "theme": "theme.json",
