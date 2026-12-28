@@ -43,6 +43,7 @@ import {
 } from "../components/PlayerViewport";
 
 const SPEED_RATES = [0.75, 1.0, 1.25, 1.5, 2.0];
+const MOBILE_CYCLE_RATES = [1.0, 1.25, 1.5, 2.0, 0.75];
 
 /**
  * Cinema Theater Player page following Windows WebView2 HWND Z-order rules:
@@ -292,7 +293,9 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                 </View>
 
                 <View class="shrink-0 flex-row items-center gap-1.5">
-                  <IconButton icon="maximize" variant="glass" pill accessibilityLabel="全屏播放 (F11)" testID="player-header-fullscreen" onPress={props.onToggleFullscreen} />
+                  <If when={!isMobileLayout()}>
+                    <IconButton icon="maximize" variant="glass" pill accessibilityLabel="全屏播放 (F11)" testID="player-header-fullscreen" onPress={props.onToggleFullscreen} />
+                  </If>
                   <Button
                     size={isMobileLayout() ? "sm" : "md"}
                     pill
@@ -338,7 +341,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                 }
               />
 
-              {/* Native Liquid Glass Transport Controls Strip docked below stage */}
+              {/* Native Transport Controls Strip docked below stage */}
               <View
                 class="w-full flex-row justify-center px-3 py-2"
                 style={{
@@ -346,110 +349,207 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                   paddingBottom: isMobileLayout() && !playerSidebarOpen() ? Math.max(12, safeArea().bottom + 8) : 8,
                 }}
               >
-                <GlassSurface strength="clear" testID="player-transport" class="w-full max-w-4xl gap-2.5 px-4 py-3">
-                  {/* Seek Scrubber */}
-                  <View class="flex-row items-center gap-3">
-                    <Text style={tabularNumsStyle} class="w-16 font-mono text-xs text-muted-foreground">
-                      {formatTimecode(currentSec())}
-                    </Text>
-                    <Slider
-                      value={currentSec()}
-                      min={0}
-                      max={Math.max(10, durationSec())}
-                      step={1}
-                      accessibilityLabel="播放进度"
-                      testID="player-seek-slider"
-                      onChange={(val) => {
-                        currentSec.set(val);
-                      }}
-                      onChangeEnd={(val) => {
-                        bridge?.seek(val);
-                      }}
-                      class="flex-1"
-                    />
-                    <Text style={tabularNumsStyle} class="w-16 text-right font-mono text-xs text-muted-foreground">
-                      {durationSec() > 0 ? formatTimecode(durationSec()) : "--:--"}
-                    </Text>
-                  </View>
+                <If
+                  when={!isMobileLayout()}
+                  else={
+                    /* Clean minimalist single-row mobile player controls */
+                    <View
+                      testID="player-transport"
+                      class="w-full gap-2 rounded-2xl border border-border/50 bg-card/85 px-3.5 py-2.5"
+                    >
+                      {/* Scrubber row */}
+                      <View class="flex-row items-center gap-2.5">
+                        <Text style={tabularNumsStyle} class="w-12 font-mono text-xs text-muted-foreground">
+                          {formatTimecode(currentSec())}
+                        </Text>
+                        <Slider
+                          value={currentSec()}
+                          min={0}
+                          max={Math.max(10, durationSec())}
+                          step={1}
+                          accessibilityLabel="播放进度"
+                          testID="player-seek-slider"
+                          onChange={(val) => {
+                            currentSec.set(val);
+                          }}
+                          onChangeEnd={(val) => {
+                            bridge?.seek(val);
+                          }}
+                          class="flex-1"
+                        />
+                        <Text style={tabularNumsStyle} class="w-14 text-right font-mono text-xs text-muted-foreground">
+                          {durationSec() > 0 ? formatTimecode(durationSec()) : "--:--"}
+                        </Text>
+                      </View>
 
-                  {/* Controls row */}
-                  <View class="flex-row flex-wrap items-center justify-between gap-2">
-                    <View class="flex-row flex-wrap items-center gap-1.5">
-                      <IconButton
-                        icon={isPlaying() ? "pause" : "play"}
-                        variant="primary"
-                        pill
-                        size="md"
-                        testID="player-play-pause"
-                        accessibilityLabel={isPlaying() ? "暂停" : "播放"}
-                        onPress={() => {
-                          bridge?.toggle();
-                          isPlaying.set(!isPlaying());
-                        }}
-                      />
-                      <IconButton
-                        icon="skipBack"
-                        variant="ghost"
-                        pill
-                        size="sm"
-                        accessibilityLabel="后退 15 秒"
-                        onPress={() => {
-                          const target = Math.max(0, currentSec() - 15);
-                          currentSec.set(target);
-                          bridge?.seek(target);
-                        }}
-                      />
-                      <IconButton
-                        icon="skipForward"
-                        variant="ghost"
-                        pill
-                        size="sm"
-                        accessibilityLabel="前进 15 秒"
-                        onPress={() => {
-                          const target = Math.min(durationSec(), currentSec() + 15);
-                          currentSec.set(target);
-                          bridge?.seek(target);
-                        }}
-                      />
+                      {/* Minimal single-row actions: Play/Pause, Mute, (Next Ep), Speed cycle, Fullscreen */}
+                      <View class="flex-row items-center justify-between gap-2">
+                        <View class="flex-row items-center gap-2">
+                          <IconButton
+                            icon={isPlaying() ? "pause" : "play"}
+                            variant="primary"
+                            pill
+                            size="md"
+                            testID="player-play-pause"
+                            accessibilityLabel={isPlaying() ? "暂停" : "播放"}
+                            onPress={() => {
+                              bridge?.toggle();
+                              isPlaying.set(!isPlaying());
+                            }}
+                          />
+                          <IconButton
+                            icon={isMuted() ? "volumeMute" : "volume"}
+                            variant="ghost"
+                            size="sm"
+                            pill
+                            accessibilityLabel="静音切换"
+                            onPress={() => isMuted.set(!isMuted())}
+                          />
+                          <If when={sess().episodes.length > 1}>
+                            <IconButton
+                              icon="skipForward"
+                              variant="ghost"
+                              size="sm"
+                              pill
+                              disabled={sess().episodeIndex + 1 >= sess().episodes.length}
+                              accessibilityLabel="下一集"
+                              onPress={() => selectPlayerEpisode(sess().episodeIndex + 1)}
+                            />
+                          </If>
+                        </View>
 
-                      <Button
-                        size="xs"
-                        pill
-                        variant="outline"
-                        onPress={() => {
-                          const m = currentMarkers();
-                          currentSec.set(m.introEndSec);
-                          bridge?.seek(m.introEndSec);
+                        <View class="flex-row items-center gap-2">
+                          <Button
+                            size="xs"
+                            pill
+                            variant="outline"
+                            testID="player-mobile-speed"
+                            onPress={() => {
+                              const idx = MOBILE_CYCLE_RATES.indexOf(playbackRate());
+                              const next = MOBILE_CYCLE_RATES[(idx + 1) % MOBILE_CYCLE_RATES.length];
+                              playbackRate.set(next);
+                              updateSettings({ defaultPlaybackRate: next });
+                            }}
+                          >
+                            {`${playbackRate()}x`}
+                          </Button>
+                          <IconButton
+                            icon="maximize"
+                            variant="glass"
+                            size="md"
+                            pill
+                            accessibilityLabel="全屏播放"
+                            testID="player-fullscreen"
+                            onPress={props.onToggleFullscreen}
+                          />
+                        </View>
+                      </View>
+                    </View>
+                  }
+                >
+                  <GlassSurface strength="clear" testID="player-transport" class="w-full max-w-4xl gap-2.5 px-4 py-3">
+                    {/* Seek Scrubber */}
+                    <View class="flex-row items-center gap-3">
+                      <Text style={tabularNumsStyle} class="w-16 font-mono text-xs text-muted-foreground">
+                        {formatTimecode(currentSec())}
+                      </Text>
+                      <Slider
+                        value={currentSec()}
+                        min={0}
+                        max={Math.max(10, durationSec())}
+                        step={1}
+                        accessibilityLabel="播放进度"
+                        testID="player-seek-slider"
+                        onChange={(val) => {
+                          currentSec.set(val);
                         }}
-                      >
-                        跳过片头
-                      </Button>
+                        onChangeEnd={(val) => {
+                          bridge?.seek(val);
+                        }}
+                        class="flex-1"
+                      />
+                      <Text style={tabularNumsStyle} class="w-16 text-right font-mono text-xs text-muted-foreground">
+                        {durationSec() > 0 ? formatTimecode(durationSec()) : "--:--"}
+                      </Text>
+                    </View>
 
-                      <If when={sess().episodes.length > 1}>
+                    {/* Controls row */}
+                    <View class="flex-row flex-wrap items-center justify-between gap-2">
+                      <View class="flex-row flex-wrap items-center gap-1.5">
+                        <IconButton
+                          icon={isPlaying() ? "pause" : "play"}
+                          variant="primary"
+                          pill
+                          size="md"
+                          testID="player-play-pause"
+                          accessibilityLabel={isPlaying() ? "暂停" : "播放"}
+                          onPress={() => {
+                            bridge?.toggle();
+                            isPlaying.set(!isPlaying());
+                          }}
+                        />
+                        <IconButton
+                          icon="skipBack"
+                          variant="ghost"
+                          pill
+                          size="sm"
+                          accessibilityLabel="后退 15 秒"
+                          onPress={() => {
+                            const target = Math.max(0, currentSec() - 15);
+                            currentSec.set(target);
+                            bridge?.seek(target);
+                          }}
+                        />
+                        <IconButton
+                          icon="skipForward"
+                          variant="ghost"
+                          pill
+                          size="sm"
+                          accessibilityLabel="前进 15 秒"
+                          onPress={() => {
+                            const target = Math.min(durationSec(), currentSec() + 15);
+                            currentSec.set(target);
+                            bridge?.seek(target);
+                          }}
+                        />
+
                         <Button
                           size="xs"
                           pill
-                          variant="secondary"
-                          disabled={sess().episodeIndex + 1 >= sess().episodes.length}
-                          onPress={() => selectPlayerEpisode(sess().episodeIndex + 1)}
+                          variant="outline"
+                          onPress={() => {
+                            const m = currentMarkers();
+                            currentSec.set(m.introEndSec);
+                            bridge?.seek(m.introEndSec);
+                          }}
                         >
-                          下一集
+                          跳过片头
                         </Button>
-                      </If>
-                    </View>
 
-                    {/* Right Audio Boost + Speed + PiP */}
-                    <View class="flex-row flex-wrap items-center gap-2">
-                      <View class="flex-row items-center gap-1.5">
-                        <IconButton
-                          icon={isMuted() ? "volumeMute" : "volume"}
-                          variant="ghost"
-                          size="xs"
-                          pill
-                          accessibilityLabel="静音切换"
-                          onPress={() => isMuted.set(!isMuted())}
-                        />
-                        <If when={!isMobileLayout()}>
+                        <If when={sess().episodes.length > 1}>
+                          <Button
+                            size="xs"
+                            pill
+                            variant="secondary"
+                            disabled={sess().episodeIndex + 1 >= sess().episodes.length}
+                            onPress={() => selectPlayerEpisode(sess().episodeIndex + 1)}
+                          >
+                            下一集
+                          </Button>
+                        </If>
+                      </View>
+
+                      {/* Right Audio Boost + Speed + PiP */}
+                      <View class="flex-row flex-wrap items-center gap-2">
+                        <View class="flex-row items-center gap-1.5">
+                          <IconButton
+                            icon={isMuted() ? "volumeMute" : "volume"}
+                            variant="ghost"
+                            size="xs"
+                            pill
+                            accessibilityLabel="静音切换"
+                            onPress={() => isMuted.set(!isMuted())}
+                          />
                           <Slider
                             value={boostPct()}
                             min={50}
@@ -465,37 +565,37 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                           <Text style={tabularNumsStyle} class="w-10 font-mono text-xs text-muted-foreground">
                             {`${boostPct()}%`}
                           </Text>
-                        </If>
-                      </View>
+                        </View>
 
-                      <View class="flex-row items-center gap-1 rounded-full bg-muted p-0.5">
-                        {SPEED_RATES.map((r) => (
-                          <Button
-                            size="xs"
-                            pill
-                            variant={playbackRate() === r ? "primary" : "ghost"}
-                            onPress={() => {
-                              playbackRate.set(r);
-                              updateSettings({ defaultPlaybackRate: r });
-                            }}
-                          >
-                            {`${r}x`}
-                          </Button>
-                        ))}
-                      </View>
+                        <View class="flex-row items-center gap-1 rounded-full bg-muted p-0.5">
+                          {SPEED_RATES.map((r) => (
+                            <Button
+                              size="xs"
+                              pill
+                              variant={playbackRate() === r ? "primary" : "ghost"}
+                              onPress={() => {
+                                playbackRate.set(r);
+                                updateSettings({ defaultPlaybackRate: r });
+                              }}
+                            >
+                              {`${r}x`}
+                            </Button>
+                          ))}
+                        </View>
 
-                      <IconButton
-                        icon="externalLink"
-                        variant="outline"
-                        size="sm"
-                        pill
-                        accessibilityLabel="画中画"
-                        onPress={() => bridge?.pip()}
-                      />
-                      <IconButton icon="maximize" variant="glass" size="md" pill accessibilityLabel="全屏播放 (F11)" testID="player-fullscreen" onPress={props.onToggleFullscreen} />
+                        <IconButton
+                          icon="externalLink"
+                          variant="outline"
+                          size="sm"
+                          pill
+                          accessibilityLabel="画中画"
+                          onPress={() => bridge?.pip()}
+                        />
+                        <IconButton icon="maximize" variant="glass" size="md" pill accessibilityLabel="全屏播放 (F11)" testID="player-fullscreen" onPress={props.onToggleFullscreen} />
+                      </View>
                     </View>
-                  </View>
-                </GlassSurface>
+                  </GlassSurface>
+                </If>
               </View>
             </View>
 

@@ -737,6 +737,9 @@ test("iOS mobile layout adapts navigation, dialogs, settings, and player for iPh
   await app.waitFor("id:cinema-player-viewport");
   expect(app.shows("id:mobile-tab-bar")).toBe(false);
   expect(app.shows("id:player-window-minimize")).toBe(false);
+  expect(app.shows("id:player-header-fullscreen")).toBe(false);
+  expect(app.shows("id:player-mobile-speed")).toBe(true);
+  expect(app.shows("id:player-fullscreen")).toBe(true);
   await app.press("id:player-toggle-sidebar");
   await app.waitFor("id:player-sidebar");
   const stage = app.layout("id:cinema-player-viewport")!;

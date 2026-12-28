@@ -27,6 +27,17 @@ export function buildCinemaPlayerHtml(): string {
     align-items: center;
     justify-content: center;
     background: #030304;
+    overflow: hidden;
+  }
+  /* On portrait phones, fullscreen rotates the cinema stage 90deg into true edge-to-edge landscape. */
+  body.fullscreen.mobile-landscape #stage {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    width: 100vh;
+    height: 100vw;
+    transform: translate(-50%, -50%) rotate(90deg);
+    transform-origin: center center;
   }
   video {
     width: 100%;
@@ -71,13 +82,16 @@ export function buildCinemaPlayerHtml(): string {
     cursor: pointer;
   }
   #unmute-pill.visible { display: inline-flex; align-items: center; gap: 6px; }
+  body.fullscreen #unmute-pill { bottom: 82px; transition: bottom .22s ease; }
+  body.fullscreen.hide-hud #unmute-pill { bottom: 22px; }
   @keyframes loading-spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { #idle::before { animation: none; } }
   #hud { display: none; position: absolute; bottom: 24px; left: 24px; right: 24px;
-    align-items: center; gap: 16px; padding: 16px 20px; border-radius: 20px;
-    background: linear-gradient(135deg,rgba(255,255,255,.1),transparent 60%),rgba(16,18,22,.48);
-    backdrop-filter: blur(6px) saturate(150%); box-shadow: inset 0 1px 0 rgba(255,255,255,.12),0 12px 36px rgba(0,0,0,.22);
-    border: 1px solid rgba(255,255,255,.24); border-top-color: rgba(255,255,255,.45);
+    box-sizing: border-box; max-width: calc(100% - 32px);
+    align-items: center; gap: 14px; padding: 12px 18px; border-radius: 999px;
+    background: linear-gradient(135deg,rgba(255,255,255,.1),transparent 60%),rgba(16,18,22,.62);
+    backdrop-filter: blur(8px) saturate(150%); box-shadow: inset 0 1px 0 rgba(255,255,255,.14),0 12px 36px rgba(0,0,0,.32);
+    border: 1px solid rgba(255,255,255,.22); border-top-color: rgba(255,255,255,.38);
     transform: translateY(0) scale(1);
     transition: opacity .22s ease, transform .28s cubic-bezier(.22, 1, .36, 1); }
   @supports (backdrop-filter: url(#hud-lens)) {
@@ -89,18 +103,19 @@ export function buildCinemaPlayerHtml(): string {
   body.fullscreen.hide-hud #hud { opacity: 0; transform: translateY(10px) scale(.985); pointer-events: none; }
   body.fullscreen.hide-hud { cursor: none; }
   #hud button { border: 1px solid rgba(255,255,255,.22); border-radius: 999px;
-    padding: 10px 16px; color: #fff; font: inherit; cursor: pointer;
-    background: linear-gradient(155deg,rgba(255,255,255,.2),transparent 55%,rgba(255,255,255,.08)),rgba(0,0,0,.22);
-    box-shadow: inset 0 1px rgba(255,255,255,.4),0 2px 6px rgba(0,0,0,.2); }
+    padding: 8px 14px; color: #fff; font: 500 13px/1.2 inherit; cursor: pointer;
+    white-space: nowrap; flex-shrink: 0;
+    background: linear-gradient(155deg,rgba(255,255,255,.2),transparent 55%,rgba(255,255,255,.08)),rgba(0,0,0,.28);
+    box-shadow: inset 0 1px rgba(255,255,255,.35),0 2px 6px rgba(0,0,0,.24); }
   #hud button:hover { background-color: rgba(255,255,255,.12); }
   #hud button:active { box-shadow: inset 0 2px 5px rgba(0,0,0,.32); transform: scale(.96); }
   #hud input[type=range] { appearance: none; height: 24px; background: transparent; cursor: pointer; }
-  #hud input::-webkit-slider-runnable-track { height: 6px; border-radius: 99px;
+  #hud input::-webkit-slider-runnable-track { height: 5px; border-radius: 99px;
     background: linear-gradient(to right,#fff var(--fill),rgba(255,255,255,.22) var(--fill));
     box-shadow: inset 0 1px 2px rgba(0,0,0,.2),0 1px rgba(255,255,255,.24); }
-  #hud input::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px;
-    margin-top: -5px; border-radius: 50%; border: 1px solid white;
-    background: linear-gradient(145deg,#fff,rgba(255,255,255,.7)); backdrop-filter: blur(3px);
+  #hud input::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px;
+    margin-top: -4.5px; border-radius: 50%; border: 1px solid white;
+    background: linear-gradient(145deg,#fff,rgba(255,255,255,.78));
     box-shadow: inset 0 1px white,0 2px 6px rgba(0,0,0,.4); }
   #hud input:active::-webkit-slider-thumb { transform: scale(1.2); }
   @media (prefers-reduced-motion: no-preference) {
@@ -113,9 +128,29 @@ export function buildCinemaPlayerHtml(): string {
     #hud button:active, #hud input:active::-webkit-slider-thumb { transform: none; }
   }
   #hud button:focus-visible, #hud input:focus-visible { outline: 2px solid white; outline-offset: 3px; }
-  #seek { flex: 1; min-width: 60px; accent-color: white; }
-  #clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  #audio { width: 90px; accent-color: white; }
+  #seek { flex: 1; min-width: 48px; accent-color: white; }
+  #clock { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; color: rgba(255,255,255,.88); }
+  #audio { width: 84px; flex-shrink: 0; accent-color: white; }
+  body.mobile-landscape #hud {
+    left: 44px;
+    right: 36px;
+    bottom: 18px;
+    max-width: none;
+    padding: 10px 14px;
+    gap: 10px;
+  }
+  body.mobile-landscape #audio { display: none; }
+  @media (max-width: 760px), (pointer: coarse) {
+    #hud {
+      left: 16px;
+      right: 16px;
+      bottom: 16px;
+      padding: 10px 14px;
+      gap: 10px;
+    }
+    #hud button { padding: 7px 12px; font-size: 12px; }
+    #audio { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -188,7 +223,18 @@ export function buildCinemaPlayerHtml(): string {
   video.addEventListener("click", function() {
     if (autoMutedFallback && video.muted) {
       unmuteFromGesture();
-    } else if (video.paused) {
+      return;
+    }
+    if (document.body.classList.contains("fullscreen")) {
+      if (document.body.classList.contains("hide-hud")) {
+        showHud();
+      } else {
+        clearTimeout(hideTimer);
+        document.body.classList.add("hide-hud");
+      }
+      return;
+    }
+    if (video.paused) {
       applyMediaPrefs();
       video.play().catch(function() {});
     }
@@ -324,6 +370,20 @@ export function buildCinemaPlayerHtml(): string {
   toggle.onclick = function() { window.__libretv.toggle(); blurControl(toggle); showHud(); };
   seek.oninput = function() { video.currentTime = Number(seek.value); showHud(); };
   seek.onchange = function() { blurControl(seek); showHud(); };
+  function scrubRotatedSeek(e) {
+    if (!document.body.classList.contains("mobile-landscape") || !Number.isFinite(video.duration)) return;
+    var touch = e.touches && e.touches[0] ? e.touches[0] : e;
+    if (typeof touch.clientY !== "number") return;
+    var rect = seek.getBoundingClientRect();
+    if (!rect || rect.height <= 0) return;
+    e.preventDefault();
+    var ratio = Math.max(0, Math.min(1, (touch.clientY - rect.top) / rect.height));
+    video.currentTime = ratio * video.duration;
+    syncHud();
+    showHud();
+  }
+  seek.addEventListener("touchstart", scrubRotatedSeek, { passive: false });
+  seek.addEventListener("touchmove", scrubRotatedSeek, { passive: false });
   audioSlider.oninput = function(e) {
     var val = Math.max(0, Math.min(1, Number(e.target.value)));
     desiredVolume = val;
@@ -423,9 +483,23 @@ export function buildCinemaPlayerHtml(): string {
     emit({ type: "error", message: "视频流加载失败或格式不受支持" });
   });
 
+  function syncLandscapeClass() {
+    var isFs = document.body.classList.contains("fullscreen");
+    var isPortrait =
+      typeof window.innerWidth === "number" &&
+      typeof window.innerHeight === "number" &&
+      window.innerHeight > window.innerWidth &&
+      window.innerWidth < 768;
+    document.body.classList.toggle("mobile-landscape", Boolean(isFs && isPortrait));
+  }
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("resize", syncLandscapeClass);
+  }
+
   window.__libretv = {
     setFullscreen: function(enabled) {
       document.body.classList.toggle("fullscreen", Boolean(enabled));
+      syncLandscapeClass();
       if (!enabled) {
         clearTimeout(hideTimer);
         document.body.classList.remove("hide-hud");
