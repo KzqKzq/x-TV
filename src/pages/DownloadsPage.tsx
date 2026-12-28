@@ -129,6 +129,14 @@ export function groupDownloadCollections(
   return collections;
 }
 
+function sameStringArray(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 /** Magazine-booklet style offline series collection manager with expandable episode directory spread. */
 export function DownloadsPage() {
   const pageMotion = createPageMotion();
@@ -177,15 +185,19 @@ export function DownloadsPage() {
     return ord;
   });
 
+  let prevFilteredKeys: string[] = [];
   const filteredKeys = computed(() => {
     const f = activeFilter();
-    return collections()
+    const next = collections()
       .filter((col) => {
         if (f === "active") return col.downloadingCount > 0 || col.pausedCount > 0 || col.failedCount > 0;
         if (f === "completed") return col.completedCount === col.tasks.length && col.tasks.length > 0;
         return true;
       })
       .map((col) => col.key);
+    if (sameStringArray(prevFilteredKeys, next)) return prevFilteredKeys;
+    prevFilteredKeys = next;
+    return next;
   });
 
   const taskById = computed(() => {
@@ -199,7 +211,13 @@ export function DownloadsPage() {
     return k ? collectionMap().get(k) ?? null : null;
   });
 
-  const modalTaskIds = computed(() => openedCollection()?.tasks.map((t) => t.id) ?? []);
+  let prevModalTaskIds: string[] = [];
+  const modalTaskIds = computed(() => {
+    const next = openedCollection()?.tasks.map((t) => t.id) ?? [];
+    if (sameStringArray(prevModalTaskIds, next)) return prevModalTaskIds;
+    prevModalTaskIds = next;
+    return next;
+  });
 
   // Auto-close booklet modal if all its episodes were deleted.
   effect(() => {
@@ -274,7 +292,13 @@ export function DownloadsPage() {
               {(keyAccessor) => {
                 const col = () => collectionMap().get(keyAccessor());
                 const issueNo = () => collectionOrder().get(keyAccessor()) ?? 1;
-                const previewIds = computed(() => (col()?.tasks ?? []).slice(0, 3).map((t) => t.id));
+                let prevPreviewIds: string[] = [];
+                const previewIds = computed(() => {
+                  const next = (col()?.tasks ?? []).slice(0, 3).map((t) => t.id);
+                  if (sameStringArray(prevPreviewIds, next)) return prevPreviewIds;
+                  prevPreviewIds = next;
+                  return next;
+                });
                 const firstCompleted = () =>
                   col()?.tasks.find((t) => t.status === "completed" && Boolean(t.localPath));
                 const isDownloading = () => (col()?.downloadingCount ?? 0) > 0;
@@ -315,12 +339,14 @@ export function DownloadsPage() {
                 };
 
                 return (
-                  <View testID={`download-booklet-${keyAccessor()}`} class="relative w-full min-w-0 pb-2 pr-2">
-                    {/* Layered paper-edge silhouettes creating a printed magazine-issue stack */}
-                    <View style={continuousCorners} class="absolute bottom-0 left-2 right-0 top-2 rounded-(--radius-lg) border border-border/55 bg-card/35" />
-                    <View style={continuousCorners} class="absolute bottom-1 left-1 right-1 top-1 rounded-(--radius-lg) border border-border/80 bg-card/65" />
+                  <View testID={`download-booklet-${keyAccessor()}`} class={`relative w-full min-w-0 ${isMobileLayout() ? "" : "pb-2 pr-2"}`}>
+                    {/* Layered paper-edge silhouettes on desktop only (avoid translucent layer repaint glitches on Android HWUI) */}
+                    <If when={!isMobileLayout()}>
+                      <View style={continuousCorners} class="absolute bottom-0 left-2 right-0 top-2 rounded-(--radius-lg) border border-border/55 bg-card/35" />
+                      <View style={continuousCorners} class="absolute bottom-1 left-1 right-1 top-1 rounded-(--radius-lg) border border-border/80 bg-card/65" />
+                    </If>
 
-                    <Surface class="relative overflow-hidden border border-border p-0">
+                    <Surface plain={isMobileLayout()} class="relative overflow-hidden border border-border p-0">
                       <BaseButton
                         testID={`download-booklet-open-${keyAccessor()}`}
                         accessibilityLabel={`打开离线合集 ${keyAccessor()}`}
@@ -448,7 +474,7 @@ export function DownloadsPage() {
       {/* Opened Magazine Booklet Spread Modal */}
       <Dialog
         solid
-        open={Boolean(openedCollection())}
+        open={openedCollectionKey() !== null}
         onClose={() => openedCollectionKey.set(null)}
         widthClass="w-[700px]"
         testID="download-booklet-dialog"
@@ -459,32 +485,33 @@ export function DownloadsPage() {
             : undefined
         }
       >
-        <If when={openedCollection()}>
-          {(col) => {
+        <If when={openedCollectionKey() !== null}>
+          {(() => {
+            const col = () => openedCollection();
             const firstDone = () =>
-              col().tasks.find((t) => t.status === "completed" && Boolean(t.localPath));
+              col()?.tasks.find((t) => t.status === "completed" && Boolean(t.localPath));
             const resumable = () =>
-              col().tasks.filter((t) => t.status === "paused" || t.status === "failed");
+              col()?.tasks.filter((t) => t.status === "paused" || t.status === "failed") ?? [];
             const activeTasks = () =>
-              col().tasks.filter((t) => t.status === "downloading" || t.status === "queued");
+              col()?.tasks.filter((t) => t.status === "downloading" || t.status === "queued") ?? [];
 
             return (
               <View class="gap-3.5">
                 {/* Editorial Masthead inside Modal */}
                 <View class={`flex-row ${isMobileLayout() ? "gap-3 p-3" : "gap-4 p-3.5"} rounded-(--radius-lg) border border-border bg-muted/40`}>
                   <PosterImage
-                    src={col().poster}
-                    title={col().title}
+                    src={col()?.poster}
+                    title={col()?.title ?? ""}
                     class={`${isMobileLayout() ? "h-28 w-20" : "h-32 w-24"} shrink-0 rounded-(--radius) border border-border`}
                   />
                   <View class="flex-1 justify-between gap-2">
                     <View class="gap-1.5">
                       <View class="flex-row flex-wrap items-center gap-1.5">
-                        <Badge variant="primary" label={`已缓存 ${col().completedCount} / ${col().tasks.length} 集`} />
-                        <Badge label={formatBytes(col().totalBytes)} />
-                        {col().sourceNames.map((s) => (
-                          <Badge label={s} />
-                        ))}
+                        <Badge variant="primary" label={`已缓存 ${col()?.completedCount ?? 0} / ${col()?.tasks.length ?? 0} 集`} />
+                        <Badge label={formatBytes(col()?.totalBytes ?? 0)} />
+                        <If when={(col()?.sourceNames.length ?? 0) > 0}>
+                          <Badge label={(col()?.sourceNames ?? []).slice(0, 2).join(" / ")} />
+                        </If>
                       </View>
                       <Text class="text-xs text-muted-foreground">
                         已缓存的剧集可连续播放。
@@ -540,10 +567,12 @@ export function DownloadsPage() {
                         variant="ghost"
                         icon="trash"
                         onPress={() => {
-                          const targetKey = col().key;
+                          const c = col();
+                          if (!c) return;
+                          const targetKey = c.key;
                           void confirmAction({
-                            title: `删除整册《${col().title}》`,
-                            description: `将移除该合集下的全部 ${col().tasks.length} 集离线缓存文件，此操作不可撤销。`,
+                            title: `删除整册《${c.title}》`,
+                            description: `将移除该合集下的全部 ${c.tasks.length} 集离线缓存文件，此操作不可撤销。`,
                             confirmLabel: "删除合集",
                             destructive: true,
                           }).then((ok) => {
@@ -681,7 +710,7 @@ export function DownloadsPage() {
                 </Scroll>
               </View>
             );
-          }}
+          })()}
         </If>
       </Dialog>
     </Scroll>

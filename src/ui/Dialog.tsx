@@ -53,8 +53,15 @@ export function Dialog(props: {
     if (idx !== -1) openDismissStack.splice(idx, 1);
   });
 
+  let wasOpen = false;
   effect(() => {
-    if (!props.open) return;
+    const isOpen = Boolean(props.open);
+    if (!isOpen) {
+      wasOpen = false;
+      return;
+    }
+    if (wasOpen) return;
+    wasOpen = true;
     if (reduceMotion()) {
       surfaceMotion.opacity.set(1);
       surfaceMotion.scale.set(1);

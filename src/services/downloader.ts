@@ -224,7 +224,7 @@ export async function runDownloadTask(
         update({ totalSegments: plan.segmentCount, completedSegments: 0, progress: 0 });
         const emitProgress = () => {
           const now = Date.now();
-          if (now - lastEmitAt < 250 && completed !== plan.segmentCount) return;
+          if (now - lastEmitAt < 500 && completed !== plan.segmentCount) return;
           lastEmitAt = now;
           update({ completedSegments: completed, totalSegments: plan.segmentCount, bytesDownloaded: totalBytes,
             speedBytesPerSec: Math.round(sessionBytes / Math.max(0.2, (now - started) / 1000)),
