@@ -1,5 +1,6 @@
-import { Text, View, WebView, effect, signal, type WebViewRef } from "nsh";
+import { Text, View, WebView, effect, signal, type StyleProp, type ViewStyle, type WebViewRef } from "nsh";
 import { buildCinemaPlayerHtml } from "../services/playerHtml";
+import { ensureProxyOrigin } from "../services/nativeBridge";
 import { Icon, ProgressBar } from "../ui";
 
 export interface PlayerBridgeEvent {
@@ -56,6 +57,7 @@ export function PlayerViewport(props: {
   onReadyHandle?: (handle: PlayerBridgeHandle) => void;
   testID?: string;
   class?: string;
+  style?: StyleProp<ViewStyle>;
 }) {
   let webRef: WebViewRef | null = null;
   const ready = signal(false);
@@ -126,7 +128,7 @@ export function PlayerViewport(props: {
   });
 
   return (
-    <View testID={props.testID} class={`relative overflow-hidden bg-stage ${props.class ?? ""}`}>
+    <View testID={props.testID} style={props.style} class={`relative overflow-hidden bg-stage ${props.class ?? ""}`}>
       <If
         when={Boolean(props.streamUrl)}
         else={
@@ -143,6 +145,7 @@ export function PlayerViewport(props: {
             webRef = el;
           }}
           html={PLAYER_HTML}
+          baseUrl={ensureProxyOrigin() ?? "http://127.0.0.1/"}
           class="size-full bg-stage"
           onLoad={() => {
             initializationError.set(false);

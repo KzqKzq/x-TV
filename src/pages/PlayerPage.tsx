@@ -1,4 +1,4 @@
-import { Scroll, Text, View, computed, effect, safeArea, signal } from "nsh";
+import { Scroll, Text, View, computed, effect, safeArea, signal, windowSize } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { isMobileLayout } from "../platform";
 import {
@@ -267,7 +267,12 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                 }}
                 onEvent={handleBridgeEvent}
                 testID="cinema-player-viewport"
-                class={isMobileLayout() && playerSidebarOpen() && !props.fullscreen ? "aspect-video w-full" : "flex-1 w-full"}
+                class={isMobileLayout() && playerSidebarOpen() && !props.fullscreen ? "w-full shrink-0" : "flex-1 w-full"}
+                style={
+                  isMobileLayout() && playerSidebarOpen() && !props.fullscreen
+                    ? { height: Math.max(210, Math.round((windowSize().width * 9) / 16)) }
+                    : undefined
+                }
               />
 
               {/* Native Liquid Glass Transport Controls Strip docked below stage */}
@@ -371,7 +376,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                     </View>
 
                     {/* Right Audio Boost + Speed + PiP */}
-                    <View class="flex-row flex-wrap items-center gap-3">
+                    <View class="flex-row flex-wrap items-center gap-2">
                       <View class="flex-row items-center gap-1.5">
                         <IconButton
                           icon={isMuted() ? "volumeMute" : "volume"}
@@ -381,21 +386,23 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                           accessibilityLabel="静音切换"
                           onPress={() => isMuted.set(!isMuted())}
                         />
-                        <Slider
-                          value={boostPct()}
-                          min={50}
-                          max={300}
-                          step={10}
-                          accessibilityLabel="人声增益放大"
-                          onChange={(v) => {
-                            boostPct.set(v);
-                            updateSettings({ volumeBoostPercent: v });
-                          }}
-                          class="w-24"
-                        />
-                        <Text style={tabularNumsStyle} class="w-10 font-mono text-xs text-muted-foreground">
-                          {`${boostPct()}%`}
-                        </Text>
+                        <If when={!isMobileLayout()}>
+                          <Slider
+                            value={boostPct()}
+                            min={50}
+                            max={300}
+                            step={10}
+                            accessibilityLabel="人声增益放大"
+                            onChange={(v) => {
+                              boostPct.set(v);
+                              updateSettings({ volumeBoostPercent: v });
+                            }}
+                            class="w-24"
+                          />
+                          <Text style={tabularNumsStyle} class="w-10 font-mono text-xs text-muted-foreground">
+                            {`${boostPct()}%`}
+                          </Text>
+                        </If>
                       </View>
 
                       <View class="flex-row items-center gap-1 rounded-full bg-muted p-0.5">

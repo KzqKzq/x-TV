@@ -1,5 +1,5 @@
 import { sceneWgsl, searchSceneVisible } from "./glassScene";
-import { signal, windowSize, effect, type ViewRef, Shader, View, colorScheme, reduceMotion, shadersAvailable } from "nsh";
+import { platform, signal, windowSize, effect, type ViewRef, Shader, View, colorScheme, reduceMotion, shadersAvailable } from "nsh";
 import { glassStyle, type GlassStrength } from "./glass";
 
 /**
@@ -159,7 +159,7 @@ export function LiquidGlassBackdrop(props: {
 
   return (
     <If
-      when={shadersAvailable() && !reduceMotion()}
+      when={shadersAvailable() && !reduceMotion() && platform.os !== "android"}
       else={
         <View
           class="absolute inset-0"

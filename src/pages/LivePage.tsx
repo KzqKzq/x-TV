@@ -1,5 +1,5 @@
 import { controlGlass, glassHover } from "../ui/glass";
-import { Scroll, Text, View, computed, effect, safeArea, signal } from "nsh";
+import { Scroll, Text, View, computed, effect, safeArea, signal, windowSize } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { isMobileLayout, pageBottomInset } from "../platform";
 import {
@@ -144,7 +144,12 @@ export function LivePage(props: { fullscreen: boolean; onToggleFullscreen: () =>
           }}
           emptyLabel="请从频道列表选择电视直播台"
           testID="live-player-viewport"
-          class={isMobileLayout() && !props.fullscreen ? "aspect-video w-full" : "flex-1 w-full"}
+          class={isMobileLayout() && !props.fullscreen ? "w-full shrink-0" : "flex-1 w-full"}
+          style={
+            isMobileLayout() && !props.fullscreen
+              ? { height: Math.max(210, Math.round((windowSize().width * 9) / 16)) }
+              : undefined
+          }
         />
 
         <View class="w-full flex-row justify-center px-3 py-2" style={{ display: props.fullscreen ? "none" : "flex" }}>
