@@ -134,7 +134,7 @@ export function HistoryPage() {
                     <PosterImage
                       src={rec.poster}
                       title={rec.title}
-                      class="h-20 w-32 rounded-(--radius) border border-border shrink-0"
+                      class={`${isMobileLayout() ? "h-16 w-22" : "h-20 w-32"} rounded-(--radius) border border-border shrink-0`}
                     />
                     <View class="flex-1 gap-1.5">
                       <Text class="line-clamp-1 text-sm font-semibold text-foreground">

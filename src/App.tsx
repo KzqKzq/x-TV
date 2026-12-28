@@ -1,5 +1,5 @@
 import { sceneWgsl, searchSceneVisible } from "./ui/glassScene";
-import { Shader, shadersAvailable, reduceMotion, View, cleanup, colorScheme, computed, effect, keymap, signal } from "nsh";
+import { Shader, shadersAvailable, platform, reduceMotion, View, cleanup, colorScheme, computed, effect, keymap, signal } from "nsh";
 import { currentWindow, type WindowMode } from "nsh/desktop";
 import { BackHandler } from "nsh/mobile";
 import { checkForAppUpdates } from "./services/updater";
@@ -36,7 +36,7 @@ import { UpdateModal } from "./components/UpdateModal";
 export function LibreTvRoot() {
   void initStore();
   effect(() => applyThemePreference(settings().themeMode));
-  const showSearchCanvas = computed(() => activeRoute() === "search" && colorScheme() === "light" && shadersAvailable() && !reduceMotion());
+  const showSearchCanvas = computed(() => activeRoute() === "search" && colorScheme() === "light" && shadersAvailable() && !reduceMotion() && platform.os !== "android");
   // Scrollable results and posters need the live captured window behind them.
   effect(() => searchSceneVisible.set(showSearchCanvas() && !searchLoading() && !searchGroups().length && !searchHistory().length));
   const win = currentWindow();

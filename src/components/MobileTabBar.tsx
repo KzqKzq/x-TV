@@ -80,7 +80,16 @@ export function MobileTabBar() {
                 active() ? "bg-foreground/12" : ""
               }`}
             >
-              <Icon name={tab.icon} size={18} color={active() ? "foreground" : "muted-foreground"} />
+              <View class="relative items-center justify-center">
+                <Icon name={tab.icon} size={18} color={active() ? "foreground" : "muted-foreground"} />
+                <If when={tab.route === "downloads" && activeDownloads() > 0}>
+                  <View class="absolute -right-2.5 -top-1 min-w-4 items-center justify-center rounded-full bg-primary px-1">
+                    <Text class="text-[9px] font-bold text-primary-foreground">
+                      {String(activeDownloads())}
+                    </Text>
+                  </View>
+                </If>
+              </View>
               <Text class={`text-[10px] ${active() ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
                 {tab.label}
               </Text>

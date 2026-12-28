@@ -1,4 +1,5 @@
 import { cleanup, effect, reduceMotion, signal } from "nsh";
+import { isMobile } from "../platform";
 import { stepSpring } from "./glassSpring";
 
 /** Interruptible critically damped spring height reveal for search history & results. */
@@ -10,7 +11,7 @@ export function createSearchClip() {
     const open = expanded(), goal = open ? measured() : 0;
     cancelAnimationFrame(request);
     request = 0;
-    if (reduceMotion()) {
+    if (reduceMotion() || isMobile) {
       spring.x = goal;
       spring.v = 0;
       height.set(goal);

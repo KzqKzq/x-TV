@@ -1,4 +1,4 @@
-import { colorScheme, reduceMotion, type TextStyle, type ViewStyle } from "nsh";
+import { colorScheme, platform, reduceMotion, type TextStyle, type ViewStyle } from "nsh";
 
 export type GlassStrength = "regular" | "strong" | "clear";
 
@@ -15,18 +15,21 @@ export const tabularNumsStyle: TextStyle = { fontVariant: "tabular-nums" };
  */
 export function glassStyle(strength: GlassStrength = "regular", pill = false): ViewStyle {
   const dark = colorScheme() === "dark";
+  const android = platform.os === "android";
   const tint =
     strength === "strong"
-      ? dark ? 0.72 : 0.85
+      ? dark ? (android ? 0.90 : 0.72) : (android ? 0.94 : 0.85)
       : strength === "clear"
-        ? dark ? 0.16 : 0.20
-        : dark ? 0.32 : 0.40;
+        ? dark ? (android ? 0.42 : 0.16) : (android ? 0.52 : 0.20)
+        : dark ? (android ? 0.68 : 0.32) : (android ? 0.78 : 0.40);
   const blur = strength === "strong" ? 6 : strength === "clear" ? 3 : 4;
+  // Android HWUI allocates a separate RenderEffect blur FBO per blurred view; skip per-control backdropFilter on Android to prevent ANRs on long lists.
+  const blurProp: ViewStyle = android ? {} : { backdropFilter: `blur(${blur}px) saturate(150%)` };
 
   if (dark) {
     return {
       backgroundColor: `rgba(40,40,40,${tint})`,
-      backdropFilter: `blur(${blur}px) saturate(150%)`,
+      ...blurProp,
       backgroundImage:
         "linear-gradient(135deg, rgba(255,255,255,0.12), rgba(255,255,255,0.015) 42%, rgba(255,255,255,0) 65%, rgba(255,255,255,0.06))",
       borderWidth: 1,
@@ -46,7 +49,7 @@ export function glassStyle(strength: GlassStrength = "regular", pill = false): V
 
   return {
     backgroundColor: `rgba(255,255,255,${tint})`,
-    backdropFilter: `blur(${blur}px) saturate(150%)`,
+    ...blurProp,
     backgroundImage:
       "linear-gradient(135deg, rgba(255,255,255,0.48), rgba(255,255,255,0.08) 42%, rgba(255,255,255,0) 65%, rgba(255,255,255,0.22))",
     borderWidth: 1,

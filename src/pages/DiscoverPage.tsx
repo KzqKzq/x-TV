@@ -1,4 +1,4 @@
-import { Image, Scroll, Text, View, cleanup, computed, createMotion, effect, signal } from "nsh";
+import { Image, Scroll, Text, View, cleanup, colorScheme, computed, createMotion, effect, signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { DiscoverCard, DiscoverCategory, RecommendationSource } from "../types";
 import {
@@ -16,6 +16,7 @@ import {
   playHistoryRecord,
   playerSession,
   navigate,
+  settings,
   toggleQuickTheme,
 } from "../store";
 import { isMobileLayout, pageBottomInset, pageTopInset } from "../platform";
@@ -129,7 +130,20 @@ export function DiscoverPage() {
                         </Button>
                       </If>
                       <IconButton icon="history" variant="glass" size="sm" pill testID="mobile-history-btn" accessibilityLabel="观看历史" onPress={() => navigate("history")} />
-                      <IconButton icon="sun" variant="glass" size="sm" pill testID="mobile-theme-btn" accessibilityLabel="切换主题" onPress={toggleQuickTheme} />
+                      <IconButton
+                        icon={
+                          settings().themeMode === "dark" ||
+                          (settings().themeMode === "system" && colorScheme() === "dark")
+                            ? "moon"
+                            : "sun"
+                        }
+                        variant="glass"
+                        size="sm"
+                        pill
+                        testID="mobile-theme-btn"
+                        accessibilityLabel="切换主题"
+                        onPress={toggleQuickTheme}
+                      />
                     </View>
                   </View>
                 </If>
@@ -281,6 +295,7 @@ export function DiscoverPage() {
                 ))}
               </Tabs>
 
+              <If when={activeDiscoverFeed() !== "bangumi"}>
               <View class="flex-row flex-wrap items-center gap-1.5">
                 {CATEGORIES.map((cat) => (
                   <Button
@@ -294,6 +309,7 @@ export function DiscoverPage() {
                   </Button>
                 ))}
               </View>
+              </If>
             </View>
 
             {/* Poster Grid with staggered entrance */}

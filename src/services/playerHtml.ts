@@ -53,6 +53,24 @@ export function buildCinemaPlayerHtml(): string {
     animation: loading-spin .85s linear infinite; }
   #idle.is-error::before { display: none; }
   #idle.is-error { color: #d1d1d6; padding: 24px; text-align: center; }
+  #unmute-pill {
+    display: none;
+    position: absolute;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    z-index: 20;
+    border: 1px solid rgba(255,255,255,.28);
+    border-radius: 999px;
+    padding: 8px 16px;
+    color: #fff;
+    font: 600 13px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    white-space: nowrap;
+    background: rgba(16,18,22,.72);
+    box-shadow: 0 6px 20px rgba(0,0,0,.38);
+    cursor: pointer;
+  }
+  #unmute-pill.visible { display: inline-flex; align-items: center; gap: 6px; }
   @keyframes loading-spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { #idle::before { animation: none; } }
   #hud { display: none; position: absolute; bottom: 24px; left: 24px; right: 24px;
@@ -109,6 +127,7 @@ export function buildCinemaPlayerHtml(): string {
 <div id="stage">
   <video id="v" playsinline webkit-playsinline="true" x-webkit-airplay="allow" preload="auto" crossorigin="anonymous"></video>
   <div id="idle" role="status" aria-live="polite"><span id="idle-label">正在连接片源…</span></div>
+  <button id="unmute-pill" type="button" aria-label="点击开启声音">🔇 点按开启声音</button>
   <div id="hud" aria-label="全屏播放控制">
     <button id="toggle" aria-label="播放或暂停">播放</button>
     <input id="seek" type="range" min="0" max="100" value="0" step="0.1" aria-label="播放进度" />
@@ -123,6 +142,54 @@ export function buildCinemaPlayerHtml(): string {
   var video = document.getElementById("v");
   var idle = document.getElementById("idle");
   var idleLabel = document.getElementById("idle-label");
+  var unmutePill = document.getElementById("unmute-pill");
+  var autoMutedFallback = false;
+  function updateUnmutePill() {
+    if (autoMutedFallback && video.muted && !video.paused) {
+      unmutePill.classList.add("visible");
+    } else {
+      unmutePill.classList.remove("visible");
+    }
+  }
+  function unmuteFromGesture() {
+    autoMutedFallback = false;
+    desiredMuted = false;
+    video.muted = false;
+    if (video.paused) {
+      video.play().catch(function() {});
+    }
+    updateUnmutePill();
+    syncHud();
+    emit({ type: "audio", muted: false, volume: video.volume });
+  }
+  function tryAutoplay() {
+    applyMediaPrefs();
+    var p = video.play();
+    if (p && typeof p.catch === "function") {
+      p.catch(function() {
+        // Mobile WebViews block unmuted autoplay without a user gesture; start muted so video renders immediately.
+        if (!video.muted) {
+          autoMutedFallback = true;
+          video.muted = true;
+          video.play().then(function() {
+            updateUnmutePill();
+          }).catch(function() {});
+        }
+      });
+    }
+  }
+  unmutePill.addEventListener("click", function(e) {
+    e.stopPropagation();
+    unmuteFromGesture();
+  });
+  video.addEventListener("click", function() {
+    if (autoMutedFallback && video.muted) {
+      unmuteFromGesture();
+    } else if (video.paused) {
+      applyMediaPrefs();
+      video.play().catch(function() {});
+    }
+  });
   function showLoading(message) {
     idle.classList.remove("hidden");
     idle.classList.remove("is-error");
@@ -331,10 +398,12 @@ export function buildCinemaPlayerHtml(): string {
   });
 
   video.addEventListener("play", function() {
+    updateUnmutePill();
     emit({ type: "state", paused: false });
   });
 
   video.addEventListener("pause", function() {
+    updateUnmutePill();
     if (!idle.classList.contains("is-error")) hideLoading();
     emit({ type: "state", paused: true });
   });
@@ -390,7 +459,7 @@ export function buildCinemaPlayerHtml(): string {
           if (startSec && startSec > 2 && !isLive) {
             video.currentTime = startSec;
           }
-          video.play().catch(function() {});
+          tryAutoplay();
         });
       } else {
         video.src = url;
@@ -400,13 +469,24 @@ export function buildCinemaPlayerHtml(): string {
           if (startSec && startSec > 2 && !isLive) {
             video.currentTime = startSec;
           }
-          video.play().catch(function() {});
+          tryAutoplay();
         };
       }
     },
-    play: function() { applyMediaPrefs(); video.play().catch(function() {}); },
+    play: function() { autoMutedFallback = false; updateUnmutePill(); applyMediaPrefs(); video.play().catch(function() {}); },
     pause: function() { video.pause(); },
-    toggle: function() { if (video.paused) { applyMediaPrefs(); video.play().catch(function() {}); } else video.pause(); },
+    toggle: function() {
+      if (video.paused) {
+        autoMutedFallback = false;
+        updateUnmutePill();
+        applyMediaPrefs();
+        video.play().catch(function() {});
+      } else if (autoMutedFallback && video.muted) {
+        unmuteFromGesture();
+      } else {
+        video.pause();
+      }
+    },
     seek: function(sec) { if (Number.isFinite(sec)) { video.currentTime = Math.max(0, sec); syncHud(); } },
     setRate: function(rate) { desiredRate = rate || 1.0; video.playbackRate = desiredRate; },
     setVolume: function(vol) {
