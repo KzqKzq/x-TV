@@ -190,6 +190,8 @@ export function buildCinemaPlayerHtml(): string {
   function unmuteFromGesture() {
     autoMutedFallback = false;
     desiredMuted = false;
+    if (desiredVolume <= 0.01) desiredVolume = 0.9;
+    video.volume = desiredVolume;
     video.muted = false;
     if (video.paused) {
       video.play().catch(function() {});
@@ -589,7 +591,13 @@ export function buildCinemaPlayerHtml(): string {
     },
     setMuted: function(muted) {
       desiredMuted = Boolean(muted);
+      if (!desiredMuted) {
+        autoMutedFallback = false;
+        if (desiredVolume <= 0.01) desiredVolume = 0.9;
+        video.volume = desiredVolume;
+      }
       video.muted = desiredMuted;
+      updateUnmutePill();
       syncHud();
     },
     pip: function() {

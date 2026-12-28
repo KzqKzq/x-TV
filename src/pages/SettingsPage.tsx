@@ -20,6 +20,7 @@ import {
   updateSettings,
 } from "../store";
 import { testLibreTvServer } from "../services/serverSync";
+import { normalizeSubscriptionUrl } from "../services/subscription";
 import {
   PROJECT_HOMEPAGE,
   checkForAppUpdates,
@@ -138,30 +139,45 @@ export function SettingsPage() {
     void pageMotion.play("fadeInUp", { duration: 220 });
   });
 
-  const handleImportUrl = async () => {
-    if (!subUrlInput().trim()) return;
-    importingSub.set(true);
-    try {
-      const msg = await importSubscriptionByUrl(subUrlInput());
-      subUrlInput.set("");
-      showToast(msg, { tone: "success" });
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "订阅拉取失败", { tone: "error" });
-    } finally {
-      importingSub.set(false);
-    }
-  };
+  const importSmartPayload = async (preferred: "url" | "json") => {
+    const urlRaw = subUrlInput().trim();
+    const jsonRaw = subJsonInput().trim();
+    const chosen = preferred === "url" ? (urlRaw || jsonRaw) : (jsonRaw || urlRaw);
+    const fromUrlBox = preferred === "url" ? Boolean(urlRaw) : !jsonRaw && Boolean(urlRaw);
 
-  const handleImportText = () => {
-    if (!subJsonInput().trim()) return;
+    if (!chosen) {
+      showToast("请先输入订阅地址或粘贴 JSON 内容", { tone: "warning" });
+      return;
+    }
+
+    const detectedUrl = normalizeSubscriptionUrl(chosen);
+    if (detectedUrl) {
+      importingSub.set(true);
+      try {
+        const msg = await importSubscriptionByUrl(detectedUrl);
+        if (fromUrlBox) subUrlInput.set("");
+        else subJsonInput.set("");
+        showToast(msg, { tone: "success" });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "订阅拉取失败", { tone: "error" });
+      } finally {
+        importingSub.set(false);
+      }
+      return;
+    }
+
     try {
-      const msg = importSubscriptionByText(subJsonInput());
-      subJsonInput.set("");
+      const msg = importSubscriptionByText(chosen);
+      if (fromUrlBox) subUrlInput.set("");
+      else subJsonInput.set("");
       showToast(msg, { tone: "success" });
     } catch (err) {
       showToast(err instanceof Error ? err.message : "JSON 解析失败", { tone: "error" });
     }
   };
+
+  const handleImportUrl = () => importSmartPayload("url");
+  const handleImportText = () => importSmartPayload("json");
 
   const handleTestServer = async () => {
     testingServer.set(true);
@@ -447,7 +463,7 @@ export function SettingsPage() {
                   multiline
                 />
                 <View class="flex-row flex-wrap items-center justify-between gap-2">
-                  <Button size="sm" pill variant="outline" onPress={handleImportText}>
+                  <Button size="sm" pill variant="outline" loading={importingSub()} onPress={() => void handleImportText()}>
                     导入 JSON
                   </Button>
                   <View class="flex-row items-center gap-2">

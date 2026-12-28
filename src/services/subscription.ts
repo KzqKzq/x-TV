@@ -108,13 +108,24 @@ export function parseSubscriptionPayload(raw: string): ImportedSubscriptionBundl
   return { vodSources: uniqueSourceIds(vodSources), iptvSubscriptions, formatLabel };
 }
 
+const BARE_URL_RE = /^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+(\/\S*)?$/;
+
+/** Returns a normalized `http(s)://` URL if `raw` looks like a subscription link (with or without scheme), else `null`. */
+export function normalizeSubscriptionUrl(raw: string): string | null {
+  const clean = raw.trim().replace(/\s+/g, "");
+  if (!clean || clean.startsWith("{") || clean.startsWith("[")) return null;
+  if (clean.startsWith("http://") || clean.startsWith("https://")) return clean;
+  if (BARE_URL_RE.test(clean)) return `https://${clean}`;
+  return null;
+}
+
 /** Downloads and parses a remote subscription JSON URL. */
 export async function importSubscriptionFromUrl(
   url: string,
 ): Promise<ImportedSubscriptionBundle> {
-  const clean = url.trim();
-  if (!(clean.startsWith("http://") || clean.startsWith("https://"))) {
-    throw new Error("订阅链接必须以 http:// 或 https:// 开头");
+  const clean = normalizeSubscriptionUrl(url);
+  if (!clean) {
+    throw new Error("请输入有效的订阅链接（如 https://...）");
   }
   const text = await nativeHttpGet(clean, {}, 12000);
   return parseSubscriptionPayload(text);

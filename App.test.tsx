@@ -7,7 +7,7 @@ import {
   pickNextFallbackSource,
 } from "./src/services/cms";
 import { parseM3uPlaylist, parseXmltvEpg, exportChannelsToM3u } from "./src/services/live";
-import { parseSubscriptionPayload } from "./src/services/subscription";
+import { normalizeSubscriptionUrl, parseSubscriptionPayload } from "./src/services/subscription";
 import {
   failoverPlayerSource,
   playVodItem,
@@ -288,6 +288,13 @@ https://live.test/cctv1.m3u8`;
     }),
   );
   expect(sub.vodSources.length).toBe(1);
+  expect(normalizeSubscriptionUrl("gist.githubusercontent.com/abei45/test/source1.json")).toBe(
+    "https://gist.githubusercontent.com/abei45/test/source1.json",
+  );
+  expect(normalizeSubscriptionUrl("  https://example.com/sub.json \n")).toBe(
+    "https://example.com/sub.json",
+  );
+  expect(normalizeSubscriptionUrl('{"sources":[]}')).toBe(null);
   expect(sub.iptvSubscriptions.length).toBe(1);
 });
 
