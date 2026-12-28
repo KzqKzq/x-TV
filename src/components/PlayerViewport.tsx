@@ -154,11 +154,18 @@ export function PlayerViewport(props: {
             loadCurrent();
           }}
           onError={() => {
+            // Android WebView fires onError for subresource/segment aborts (e.g. seeking cancels an in-flight TS chunk).
+            // Once the player page has initialized, never blank out live playback with an init-failure curtain.
+            if (ready()) return;
             initializationError.set(true);
-            ready.set(false);
           }}
           onMessage={(e) => {
             if (!e?.data) return;
+            if (!ready()) {
+              initializationError.set(false);
+              ready.set(true);
+              props.onReadyHandle?.(handle);
+            }
             try {
               const ev = JSON.parse(e.data) as PlayerBridgeEvent;
               props.onEvent?.(ev);
