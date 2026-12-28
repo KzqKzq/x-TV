@@ -4,7 +4,7 @@ import { TabBar, type TabBarItem } from "nsh/mobile";
 import type { NavRoute } from "../types";
 import { activeRoute, downloads, navigate } from "../store";
 import { hapticSelection, isIOS } from "../platform";
-import { GlassSurface, Icon, type IconName } from "../ui";
+import { Icon, type IconName } from "../ui";
 
 const MOBILE_TABS: Array<{ route: NavRoute; label: string; icon: IconName; sfSymbol: string }> = [
   { route: "discover", label: "探索", icon: "home", sfSymbol: "house" },
@@ -62,13 +62,15 @@ export function MobileTabBar() {
     );
   }
 
+  // Android & narrow phone layout: standard Material 3 full-width docked NavigationBar
+  // with active icon pill indicator and clean edge-to-edge bottom safe-area inset.
   return (
     <View
       testID="mobile-tab-bar"
-      class="w-full px-3 pt-1"
-      style={{ paddingBottom: Math.max(10, safeArea().bottom + 6) }}
+      class="w-full border-t border-border/70 bg-card/95"
+      style={{ paddingTop: 6, paddingBottom: Math.max(8, safeArea().bottom + 4) }}
     >
-      <GlassSurface pill strength="strong" class="h-14 w-full flex-row items-center justify-around px-2">
+      <View class="w-full flex-row items-center justify-around px-1">
         {MOBILE_TABS.map((tab, idx) => {
           const active = () => selectedIndex() === idx;
           return (
@@ -76,27 +78,37 @@ export function MobileTabBar() {
               testID={`mobile-tab-${tab.route}`}
               accessibilityLabel={tab.label}
               onPress={() => selectTab(idx)}
-              class={`h-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-full ${
-                active() ? "bg-foreground/12" : ""
-              }`}
+              class="flex-1 flex-col items-center justify-center gap-1 py-0.5"
             >
-              <View class="relative items-center justify-center">
-                <Icon name={tab.icon} size={18} color={active() ? "foreground" : "muted-foreground"} />
+              <View
+                class={`relative h-8 w-14 items-center justify-center rounded-full ${
+                  active() ? "bg-foreground/15" : ""
+                }`}
+              >
+                <Icon
+                  name={tab.icon}
+                  size={19}
+                  color={active() ? "foreground" : "muted-foreground"}
+                />
                 <If when={tab.route === "downloads" && activeDownloads() > 0}>
-                  <View class="absolute -right-2.5 -top-1 min-w-4 items-center justify-center rounded-full bg-primary px-1">
+                  <View class="absolute right-2 top-0.5 min-w-4 items-center justify-center rounded-full bg-primary px-1">
                     <Text class="text-[9px] font-bold text-primary-foreground">
                       {String(activeDownloads())}
                     </Text>
                   </View>
                 </If>
               </View>
-              <Text class={`text-[10px] ${active() ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
+              <Text
+                class={`text-[11px] leading-tight ${
+                  active() ? "font-semibold text-foreground" : "text-muted-foreground"
+                }`}
+              >
                 {tab.label}
               </Text>
             </BaseButton>
           );
         })}
-      </GlassSurface>
+      </View>
     </View>
   );
 }

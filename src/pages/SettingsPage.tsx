@@ -1,5 +1,6 @@
 import type { JSX } from "nsh";
 import { Clipboard, Scroll, Text, View, effect, signal } from "nsh";
+import { Button as BaseButton } from "nsh/base";
 import {
   addCustomVodSource,
   exportUserBackupJson,
@@ -29,12 +30,14 @@ import {
   openUpstreamHomepage,
   updateChecking,
 } from "../services/updater";
-import { createPageMotion, updatePageScroll } from "../motion";
-import { isMobileLayout, pageBottomInset, pageTopInset } from "../platform";
+import { createPageMotion, layoutEase, updatePageScroll } from "../motion";
+import { hapticSelection, isMobileLayout, pageBottomInset, pageTopInset } from "../platform";
 import {
   Badge,
   Button,
   Dialog,
+  Icon,
+  IconButton,
   Input,
   Select,
   Surface,
@@ -42,6 +45,7 @@ import {
   Tab,
   Tabs,
   showToast,
+  type IconName,
 } from "../ui";
 
 const sections = [
@@ -52,12 +56,64 @@ const sections = [
   ["about", "关于", "activity"],
 ] as const;
 
-function SettingRow(props: { label: string; children: JSX.Element }) {
+export type SettingsSectionId = typeof sections[number][0];
+
+/** Active drill-down subpage on mobile Android/iOS Settings (`null` = native grouped Settings home list). */
+export const mobileSettingsSubpage = signal<SettingsSectionId | null>(null);
+
+/** Pops mobile Settings subpage back to root list; returns true if handled (used by Android BackHandler). */
+export function popMobileSettingsSubpage(): boolean {
+  if (mobileSettingsSubpage() !== null) {
+    layoutEase();
+    mobileSettingsSubpage.set(null);
+    return true;
+  }
+  return false;
+}
+
+const MOBILE_SECTION_TITLES: Record<SettingsSectionId, string> = {
+  general: "通用与播放",
+  sources: "点播片源管理",
+  network: "网络与同步",
+  data: "导入与备份",
+  about: "关于与更新",
+};
+
+function SettingRow(props: { label: string; last?: boolean; children: JSX.Element }) {
   return (
-    <View class="min-h-14 flex-row items-center justify-between gap-4 border-b border-border">
+    <View class={`min-h-14 flex-row items-center justify-between gap-4 ${props.last ? "" : "border-b border-border"}`}>
       <Text class="text-sm text-foreground">{props.label}</Text>
       {props.children}
     </View>
+  );
+}
+
+function MobileSettingsCategoryRow(props: {
+  id: SettingsSectionId;
+  title: string;
+  subtitle: string;
+  icon: IconName;
+  last?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <BaseButton
+      testID={`settings-tab-${props.id}`}
+      accessibilityLabel={props.title}
+      onPress={props.onPress}
+      class={`w-full flex-row items-center gap-3.5 px-4 py-3.5 text-left active:bg-muted/70 ${
+        props.last ? "" : "border-b border-border/60"
+      }`}
+    >
+      <View class="size-9 shrink-0 items-center justify-center rounded-full bg-muted">
+        <Icon name={props.icon} size={18} color="foreground" />
+      </View>
+      <View class="min-w-0 flex-1 gap-0.5">
+        <Text class="text-sm font-semibold text-foreground">{props.title}</Text>
+        <Text class="line-clamp-1 text-xs text-muted-foreground">{props.subtitle}</Text>
+      </View>
+      <Icon name="chevronRight" size={16} color="muted-foreground" />
+    </BaseButton>
   );
 }
 
@@ -117,34 +173,118 @@ export function SettingsPage() {
     }
   };
 
+  const openMobileSection = (id: SettingsSectionId) => {
+    hapticSelection();
+    layoutEase();
+    section.set(id);
+    mobileSettingsSubpage.set(id);
+  };
+
+  const activeSection = (): SettingsSectionId | null =>
+    isMobileLayout() ? mobileSettingsSubpage() : section();
+
+  const themeLabel = () => {
+    const mode = settings().themeMode;
+    return mode === "dark" ? "深色主题" : mode === "light" ? "浅色主题" : "跟随系统";
+  };
+
+  const enabledSourceCount = () => sources().filter((s) => s.enabled).length;
+
   return (
     <Scroll class="flex-1 w-full" style={pageMotion.style} onScroll={(e) => updatePageScroll(e.offset.y)}>
       <View
-        class={`mx-auto w-full max-w-5xl ${isMobileLayout() ? "px-4 gap-4" : "px-8 gap-6"}`}
+        class={`mx-auto w-full max-w-5xl ${isMobileLayout() ? "px-4 gap-5" : "px-8 gap-6"}`}
         style={{ paddingTop: pageTopInset(), paddingBottom: pageBottomInset() }}
       >
-        <Text style={{ letterSpacing: -0.3 }} class="text-xl font-semibold text-foreground">设置</Text>
+        {/* Header: Desktop title OR Mobile Android Material 3 Top App Bar */}
+        <If
+          when={isMobileLayout() && mobileSettingsSubpage() !== null}
+          else={
+            <Text style={{ letterSpacing: -0.3 }} class={`${isMobileLayout() ? "text-2xl font-bold" : "text-xl font-semibold"} text-foreground`}>
+              设置
+            </Text>
+          }
+        >
+          <View class="flex-row items-center gap-2">
+            <IconButton
+              icon="chevronLeft"
+              variant="ghost"
+              pill
+              size="md"
+              testID="settings-mobile-back"
+              accessibilityLabel="返回设置列表"
+              onPress={() => popMobileSettingsSubpage()}
+            />
+            <Text style={{ letterSpacing: -0.2 }} class="text-lg font-semibold text-foreground">
+              {MOBILE_SECTION_TITLES[mobileSettingsSubpage() ?? "general"]}
+            </Text>
+          </View>
+        </If>
+
+        {/* Mobile Android Native Grouped Settings Home List (replaces clipped horizontal tabs) */}
+        <If when={isMobileLayout() && mobileSettingsSubpage() === null}>
+          <View testID="settings-mobile-home" class="gap-5">
+            <View class="gap-2">
+              <Text class="px-1 text-xs font-medium text-muted-foreground">播放与片源</Text>
+              <View class="overflow-hidden rounded-2xl border border-border/80 bg-card">
+                <MobileSettingsCategoryRow
+                  id="general"
+                  title="通用与播放"
+                  subtitle={`${themeLabel()} · ${settings().adFilterEnabled ? "去广告已开" : "去广告已关"}`}
+                  icon="sliders"
+                  onPress={() => openMobileSection("general")}
+                />
+                <MobileSettingsCategoryRow
+                  id="sources"
+                  title="点播片源管理"
+                  subtitle={`已启用 ${enabledSourceCount()} / ${sources().length} 个片源 · 测速与添加`}
+                  icon="layers"
+                  last
+                  onPress={() => openMobileSection("sources")}
+                />
+              </View>
+            </View>
+
+            <View class="gap-2">
+              <Text class="px-1 text-xs font-medium text-muted-foreground">连接与数据</Text>
+              <View class="overflow-hidden rounded-2xl border border-border/80 bg-card">
+                <MobileSettingsCategoryRow
+                  id="network"
+                  title="网络代理与同步"
+                  subtitle={`${settings().upstreamProxy.trim() ? "已配置代理" : "直连模式"} · ${serverSync().enabled ? "云同步已开" : "同步未启用"}`}
+                  icon="server"
+                  onPress={() => openMobileSection("network")}
+                />
+                <MobileSettingsCategoryRow
+                  id="data"
+                  title="导入订阅与备份"
+                  subtitle="TVBox / LibreTV 订阅导入、JSON 导出与恢复"
+                  icon="folderOpen"
+                  last
+                  onPress={() => openMobileSection("data")}
+                />
+              </View>
+            </View>
+
+            <View class="gap-2">
+              <Text class="px-1 text-xs font-medium text-muted-foreground">应用</Text>
+              <View class="overflow-hidden rounded-2xl border border-border/80 bg-card">
+                <MobileSettingsCategoryRow
+                  id="about"
+                  title="关于与检查更新"
+                  subtitle={`x-TV v${getAppVersion().version} (Build ${getAppVersion().build})`}
+                  icon="activity"
+                  last
+                  onPress={() => openMobileSection("about")}
+                />
+              </View>
+            </View>
+          </View>
+        </If>
+
+        <If when={!isMobileLayout() || mobileSettingsSubpage() !== null}>
         <View class={isMobileLayout() ? "flex-col gap-5" : "flex-row items-start gap-10"}>
-          <If
-            when={!isMobileLayout()}
-            else={
-              <Scroll horizontal scrollbar={false} class="w-full">
-                <Tabs variant="pill" accessibilityLabel="设置分区">
-                  {sections.map(([id, title, icon]) => (
-                    <Tab
-                      icon={icon}
-                      iconSize={15}
-                      testID={`settings-tab-${id}`}
-                      selected={section() === id}
-                      onPress={() => section.set(id)}
-                    >
-                      {title}
-                    </Tab>
-                  ))}
-                </Tabs>
-              </Scroll>
-            }
-          >
+          <If when={!isMobileLayout()}>
             <Tabs
               orientation="vertical"
               variant="glass"
@@ -167,8 +307,8 @@ export function SettingsPage() {
             </Tabs>
           </If>
           <View class="flex-1 min-w-0 gap-5">
-            <If when={section() === "general"}>
-              <View class="gap-1">
+            <If when={activeSection() === "general"}>
+              <View class={isMobileLayout() ? "rounded-2xl border border-border/80 bg-card px-4 py-1" : "gap-1"}>
                 <SettingRow label="主题">
                   <Select
                     class="w-36"
@@ -197,13 +337,13 @@ export function SettingsPage() {
                   <Switch accessibilityLabel="优先使用最快片源" checked={settings().autoSwitchFastestSource}
                     onChange={(checked) => updateSettings({ autoSwitchFastestSource: checked })} />
                 </SettingRow>
-                <SettingRow label="启动时检查更新">
+                <SettingRow label="启动时检查更新" last={isMobileLayout()}>
                   <Switch accessibilityLabel="启动时检查更新" checked={settings().autoCheckUpdates !== false}
                     onChange={(checked) => updateSettings({ autoCheckUpdates: checked })} />
                 </SettingRow>
               </View>
             </If>
-            <If when={section() === "network"}>
+            <If when={activeSection() === "network"}>
               <View class="gap-4">
                 <Text class="text-sm font-semibold text-foreground">网络代理</Text>
                 <Input value={settings().upstreamProxy} onChange={(v) => updateSettings({ upstreamProxy: v })}
@@ -248,7 +388,7 @@ export function SettingsPage() {
                 </If>
               </View>
             </If>
-            <If when={section() === "about"}>
+            <If when={activeSection() === "about"}>
               <View testID="settings-about-card" class="gap-4">
                 <View class="flex-row items-center justify-between">
                   <View class="gap-1">
@@ -279,7 +419,7 @@ export function SettingsPage() {
                 </View>
               </View>
             </If>
-            <If when={section() === "data"}>
+            <If when={activeSection() === "data"}>
               <Surface plain class="gap-3.5">
                 <Text class="text-sm font-semibold text-foreground">导入订阅</Text>
                 <View class="flex-row items-center gap-2.5">
@@ -338,7 +478,7 @@ export function SettingsPage() {
                 </View>
               </Surface>
             </If>
-            <If when={section() === "sources"}>
+            <If when={activeSection() === "sources"}>
               <Surface plain class="gap-4">
                 <View class="flex-row flex-wrap items-center justify-between gap-3">
                   <View class="flex-row items-center gap-2.5">
@@ -379,7 +519,7 @@ export function SettingsPage() {
                 </View>
 
                 <View testID="settings-sources-container" class="w-full">
-                  <Scroll class="max-h-[420px] w-full">
+                  <Scroll class={isMobileLayout() ? "w-full" : "max-h-[420px] w-full"}>
                     <View class="gap-2 pr-1">
                       {sources().map((src) => {
                         const healthLabel =
@@ -437,6 +577,7 @@ export function SettingsPage() {
             </If>
           </View>
         </View>
+        </If>
       </View>
 
       {/* Add Custom Source Modal */}

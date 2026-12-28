@@ -169,21 +169,42 @@ export function DetailSheet() {
               <View class="gap-3">
                 <Text class="text-xs font-semibold text-foreground">选择片源</Text>
 
-                <Scroll horizontal class="w-full" scrollbar={false}>
-                  <Tabs variant="pill">
-                    {group().sources.map((srcItem, idx) => (
-                      <Tab
-                        selected={selectedSourceIdx() === idx}
-                        onPress={() => {
-                          selectedSourceIdx.set(idx);
-                          selectedEpIdx.set(0);
-                        }}
-                      >
-                        {`${srcItem.sourceName} (${srcItem.episodes.length || "?"})`}
-                      </Tab>
-                    ))}
-                  </Tabs>
-                </Scroll>
+                <If
+                  when={!isMobileLayout()}
+                  else={
+                    <View class="flex-row flex-wrap gap-1.5">
+                      {group().sources.map((srcItem, idx) => (
+                        <Button
+                          size="xs"
+                          pill
+                          variant={selectedSourceIdx() === idx ? "primary" : "outline"}
+                          onPress={() => {
+                            selectedSourceIdx.set(idx);
+                            selectedEpIdx.set(0);
+                          }}
+                        >
+                          {`${srcItem.sourceName} (${srcItem.episodes.length || "?"})`}
+                        </Button>
+                      ))}
+                    </View>
+                  }
+                >
+                  <Scroll horizontal class="w-full" scrollbar={false}>
+                    <Tabs variant="pill">
+                      {group().sources.map((srcItem, idx) => (
+                        <Tab
+                          selected={selectedSourceIdx() === idx}
+                          onPress={() => {
+                            selectedSourceIdx.set(idx);
+                            selectedEpIdx.set(0);
+                          }}
+                        >
+                          {`${srcItem.sourceName} (${srcItem.episodes.length || "?"})`}
+                        </Tab>
+                      ))}
+                    </Tabs>
+                  </Scroll>
+                </If>
 
                 {/* Episode selection grid */}
                 <If when={activeItem()}>

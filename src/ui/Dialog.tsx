@@ -1,5 +1,5 @@
 import type { JSX } from "nsh";
-import { Text, View, cleanup, createMotion, effect, reduceMotion, windowSize } from "nsh";
+import { Text, View, cleanup, createMotion, effect, platform, reduceMotion, windowSize } from "nsh";
 import { AlertDialog, Dialog as BaseDialog } from "nsh/base";
 import { isMobileLayout } from "../platform";
 import { continuousCorners } from "./glass";
@@ -75,6 +75,8 @@ export function Dialog(props: {
     );
   });
 
+  const useSolidSurface = Boolean(props.solid) || platform.os === "android";
+
   return (
     <BaseDialog
       open={props.open}
@@ -85,15 +87,15 @@ export function Dialog(props: {
         if (!e.open) props.onClose();
       }}
       accessibilityLabel={props.title ?? "对话窗口"}
-      backdropClass="bg-stage/30"
+      backdropClass={isMobileLayout() ? "bg-stage/75" : "bg-stage/30"}
       style={{
         ...continuousCorners,
         ...surfaceMotion.style,
         maxHeight: isMobileLayout() ? Math.max(360, windowSize().height - 96) : 640,
       }}
-      class={`relative m-auto ${isMobileLayout() ? "w-[92%] max-w-[540px]" : props.widthClass ?? "w-[540px]"} overflow-hidden rounded-2xl ${props.solid ? "border border-border bg-card" : ""}`}
+      class={`relative m-auto ${isMobileLayout() ? "w-[92%] max-w-[540px]" : props.widthClass ?? "w-[540px]"} overflow-hidden rounded-2xl ${useSolidSurface ? "border border-border bg-card" : ""}`}
     >
-      <If when={!props.solid}><LiquidGlassBackdrop radius={16} strength="strong" /></If>
+      <If when={!useSolidSurface}><LiquidGlassBackdrop radius={16} strength="strong" /></If>
       <View testID={props.testID} class={`relative ${isMobileLayout() ? "gap-3 p-4" : "gap-4 p-6"}`}>
         <If when={props.title}>
           <View class="flex-row items-start justify-between gap-3">

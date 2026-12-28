@@ -27,7 +27,7 @@ import { PlayerPage } from "./pages/PlayerPage";
 import { LivePage } from "./pages/LivePage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { DownloadsPage } from "./pages/DownloadsPage";
-import { SettingsPage } from "./pages/SettingsPage";
+import { SettingsPage, mobileSettingsSubpage, popMobileSettingsSubpage } from "./pages/SettingsPage";
 import { Toaster } from "./ui";
 import { dismissTopDialog } from "./ui/Dialog";
 import { UpdateModal } from "./components/UpdateModal";
@@ -43,9 +43,10 @@ export function LibreTvRoot() {
   const mobileFullscreen = signal(false);
   const fullscreen = computed(() => (isMobile ? mobileFullscreen() : win.state()?.mode === "fullScreen"));
   effect(() => {
-    activeRoute();
+    const route = activeRoute();
     resetPageScroll();
     if (isMobile) mobileFullscreen.set(false);
+    if (route !== "settings") mobileSettingsSubpage.set(null);
   });
   let previousMode: WindowMode = "normal";
   // Track non-fullscreen window mode reactively so native F11 entry also restores accurately on Esc.
@@ -86,6 +87,9 @@ export function LibreTvRoot() {
         if (dismissTopDialog()) return true;
         if (fullscreen()) {
           exitFullscreen();
+          return true;
+        }
+        if (activeRoute() === "settings" && popMobileSettingsSubpage()) {
           return true;
         }
         if (activeRoute() !== "discover") {

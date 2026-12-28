@@ -441,6 +441,7 @@ export function DownloadsPage() {
 
       {/* Opened Magazine Booklet Spread Modal */}
       <Dialog
+        solid
         open={Boolean(openedCollection())}
         onClose={() => openedCollectionKey.set(null)}
         widthClass="w-[700px]"
@@ -462,13 +463,13 @@ export function DownloadsPage() {
               col().tasks.filter((t) => t.status === "downloading" || t.status === "queued");
 
             return (
-              <View class="gap-4">
+              <View class="gap-3.5">
                 {/* Editorial Masthead inside Modal */}
-                <View class="flex-row gap-4 rounded-(--radius-lg) border border-border bg-card/50 p-3.5">
+                <View class={`flex-row ${isMobileLayout() ? "gap-3 p-3" : "gap-4 p-3.5"} rounded-(--radius-lg) border border-border bg-muted/40`}>
                   <PosterImage
                     src={col().poster}
                     title={col().title}
-                    class="h-32 w-24 shrink-0 rounded-(--radius) border border-border"
+                    class={`${isMobileLayout() ? "h-28 w-20" : "h-32 w-24"} shrink-0 rounded-(--radius) border border-border`}
                   />
                   <View class="flex-1 justify-between gap-2">
                     <View class="gap-1.5">
@@ -576,37 +577,40 @@ export function DownloadsPage() {
                         };
 
                         return (
-                          <View class="gap-2 rounded-(--radius) border border-border bg-card/70 px-3.5 py-2.5">
-                            <View class="flex-row items-center justify-between gap-3">
-                              <View class="min-w-0 flex-1 gap-0.5">
-                                <View class="flex-row items-center gap-2">
-                                  <Text class="font-mono text-xs font-semibold text-muted-foreground">
-                                    {String((t()?.episodeIndex ?? 0) + 1).padStart(2, "0")}
-                                  </Text>
-                                  <Text class="line-clamp-1 text-sm font-semibold text-foreground">
-                                    {t()?.episodeTitle ?? ""}
-                                  </Text>
-                                  <Badge
-                                    variant={
-                                      t()?.status === "completed"
-                                        ? "success"
-                                        : t()?.status === "failed"
-                                          ? "destructive"
-                                          : "neutral"
-                                    }
-                                    label={t()?.sourceName ?? ""}
-                                  />
-                                </View>
-                                <Text class="line-clamp-1 text-xs text-muted-foreground">
-                                  {statusLine()}
+                          <View class="gap-2 rounded-(--radius) border border-border bg-muted/35 px-3.5 py-2.5">
+                            {/* Row 1: Episode title + source badge (left) and file size (right) */}
+                            <View class="flex-row items-center justify-between gap-2">
+                              <View class="min-w-0 flex-1 flex-row items-center gap-2">
+                                <Text style={tabularNumsStyle} class="shrink-0 font-mono text-xs font-semibold text-muted-foreground">
+                                  {String((t()?.episodeIndex ?? 0) + 1).padStart(2, "0")}
                                 </Text>
+                                <Text class="min-w-0 flex-1 line-clamp-1 text-sm font-semibold text-foreground">
+                                  {t()?.episodeTitle ?? ""}
+                                </Text>
+                                <Badge
+                                  class="shrink-0"
+                                  variant={
+                                    t()?.status === "completed"
+                                      ? "success"
+                                      : t()?.status === "failed"
+                                        ? "destructive"
+                                        : "neutral"
+                                  }
+                                  label={t()?.sourceName ?? ""}
+                                />
                               </View>
+                              <Text style={tabularNumsStyle} class="shrink-0 font-mono text-xs text-muted-foreground">
+                                {formatBytes(t()?.bytesDownloaded ?? 0)}
+                              </Text>
+                            </View>
+
+                            {/* Row 2: Status line (left) and action buttons (right) — never overlaps on mobile */}
+                            <View class="flex-row items-center justify-between gap-2">
+                              <Text class="min-w-0 flex-1 line-clamp-1 text-xs text-muted-foreground">
+                                {statusLine()}
+                              </Text>
 
                               <View class="shrink-0 flex-row items-center gap-1.5">
-                                <Text class="font-mono text-xs text-muted-foreground">
-                                  {formatBytes(t()?.bytesDownloaded ?? 0)}
-                                </Text>
-
                                 <If when={t()?.status === "downloading"}>
                                   <Button
                                     size="xs"

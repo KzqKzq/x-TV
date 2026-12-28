@@ -774,7 +774,15 @@ test("Android mobile layout renders Liquid Glass bottom dock and switches tabs c
   await app.press("id:mobile-tab-live");
   await app.waitFor("id:live-player-viewport");
   await app.press("id:mobile-tab-settings");
-  await app.waitFor("id:settings-tab-general");
+  await app.waitFor("id:settings-mobile-home");
+  await app.press("id:settings-tab-general");
+  await app.waitFor("id:settings-mobile-back");
+  expect(app.texts()).toContain("通用与播放");
+  expect(app.texts()).toContain("主题");
+  await app.press("id:settings-mobile-back");
+  await app.waitFor("id:settings-mobile-home");
+  await app.press("id:settings-tab-sources");
+  await app.waitFor("id:settings-sources-container");
 });
 
 test("default VOD source ranking, legacy upgrade, and automatic playback failover recover from broken streams", async () => {

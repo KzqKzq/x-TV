@@ -12,18 +12,18 @@ export function isMobileLayout(): boolean {
   return windowSize().width < 768;
 }
 
-/** Reactive top content inset in points: clears iOS Dynamic Island / status bar on mobile, or FloatingNav on desktop. */
+/** Reactive top content inset in points: clears iOS Dynamic Island / Android status bar on mobile, or FloatingNav on desktop. */
 export function pageTopInset(): number {
   if (isMobileLayout()) {
-    return Math.max(12, safeArea().top + 8);
+    return Math.max(16, safeArea().top + 12);
   }
   return 96;
 }
 
-/** Reactive bottom content inset in points: clears bottom TabBar + iOS Home Indicator on mobile. */
+/** Reactive bottom content inset in points: clears bottom TabBar / Material NavigationBar + home indicator on mobile. */
 export function pageBottomInset(): number {
   if (isMobileLayout()) {
-    return Math.max(92, safeArea().bottom + 80);
+    return Math.max(84, safeArea().bottom + 76);
   }
   return 48;
 }
