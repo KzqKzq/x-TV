@@ -9,6 +9,7 @@ export interface PlayerBridgeEvent {
   duration?: number;
   paused?: boolean;
   muted?: boolean;
+  needsTapToUnmute?: boolean;
   volume?: number;
   width?: number;
   height?: number;
@@ -63,6 +64,7 @@ export function PlayerViewport(props: {
   const ready = signal(false);
   const initializationError = signal(false);
   let lastLoadedUrl = "";
+  let lastReportedMuted: boolean | null = null;
 
   const runCmd = (js: string) => {
     try {
@@ -121,7 +123,13 @@ export function PlayerViewport(props: {
     if (ready() && props.boostPercent !== undefined) handle.setBoost(props.boostPercent);
   });
   effect(() => {
-    if (ready() && props.muted !== undefined) handle.setMuted(props.muted);
+    if (ready() && props.muted !== undefined) {
+      if (lastReportedMuted !== null && lastReportedMuted === props.muted) {
+        lastReportedMuted = null;
+        return;
+      }
+      handle.setMuted(props.muted);
+    }
   });
   effect(() => {
     if (ready()) runCmd(`window.__libretv&&window.__libretv.setFullscreen(${Boolean(props.fullscreen)});`);
@@ -168,6 +176,9 @@ export function PlayerViewport(props: {
             }
             try {
               const ev = JSON.parse(e.data) as PlayerBridgeEvent;
+              if (ev.type === "audio" && ev.muted !== undefined) {
+                lastReportedMuted = Boolean(ev.muted);
+              }
               props.onEvent?.(ev);
             } catch {
               // Ignore malformed postMessage payloads

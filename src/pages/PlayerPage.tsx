@@ -180,6 +180,9 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
     } else if (ev.type === "audio") {
       isMuted.set(Boolean(ev.muted));
       if (ev.volume !== undefined) volume.set(ev.volume);
+      if (ev.needsTapToUnmute) {
+        showToast("请点按视频画面中的「点按开启声音」解锁音效", { tone: "info" });
+      }
     } else if (ev.type === "loaded") {
       clearLoadWatchdog();
       if (ev.duration && ev.duration > 0) durationSec.set(ev.duration);
@@ -382,9 +385,9 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                         </Text>
                       </View>
 
-                      {/* Minimal single-row actions: Play/Pause, Mute, (Next Ep), Speed cycle, Fullscreen */}
+                      {/* Minimal single-row actions: Play/Pause + (Next Ep) left; Mute, Speed cycle, Fullscreen right */}
                       <View class="flex-row items-center justify-between gap-2">
-                        <View class="flex-row items-center gap-2">
+                        <View class="flex-row items-center gap-2.5">
                           <IconButton
                             icon={isPlaying() ? "pause" : "play"}
                             variant="primary"
@@ -396,14 +399,6 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                               bridge?.toggle();
                               isPlaying.set(!isPlaying());
                             }}
-                          />
-                          <IconButton
-                            icon={isMuted() ? "volumeMute" : "volume"}
-                            variant="ghost"
-                            size="sm"
-                            pill
-                            accessibilityLabel="静音切换"
-                            onPress={() => isMuted.set(!isMuted())}
                           />
                           <If when={sess().episodes.length > 1}>
                             <IconButton
@@ -418,7 +413,16 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
                           </If>
                         </View>
 
-                        <View class="flex-row items-center gap-2">
+                        <View class="flex-row items-center gap-2.5">
+                          <IconButton
+                            icon={isMuted() ? "volumeMute" : "volume"}
+                            variant="ghost"
+                            size="sm"
+                            pill
+                            testID="player-mobile-mute"
+                            accessibilityLabel="静音切换"
+                            onPress={() => isMuted.set(!isMuted())}
+                          />
                           <Button
                             size="xs"
                             pill

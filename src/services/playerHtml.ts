@@ -180,6 +180,11 @@ export function buildCinemaPlayerHtml(): string {
   var idleLabel = document.getElementById("idle-label");
   var unmutePill = document.getElementById("unmute-pill");
   var autoMutedFallback = false;
+  var userGesturedInWebView = false;
+  function markWebViewGesture() { userGesturedInWebView = true; }
+  document.addEventListener("pointerdown", markWebViewGesture, true);
+  document.addEventListener("touchstart", markWebViewGesture, true);
+  document.addEventListener("click", markWebViewGesture, true);
   function updateUnmutePill() {
     if (!unmutePill) return;
     if (autoMutedFallback && video.muted && !video.paused) {
@@ -212,6 +217,7 @@ export function buildCinemaPlayerHtml(): string {
           video.muted = true;
           video.play().then(function() {
             updateUnmutePill();
+            emit({ type: "audio", muted: true, volume: video.volume });
           }).catch(function() {});
         }
       });
@@ -565,14 +571,17 @@ export function buildCinemaPlayerHtml(): string {
         };
       }
     },
-    play: function() { autoMutedFallback = false; updateUnmutePill(); applyMediaPrefs(); video.play().catch(function() {}); },
+    play: function() {
+      autoMutedFallback = false;
+      updateUnmutePill();
+      tryAutoplay();
+    },
     pause: function() { video.pause(); },
     toggle: function() {
       if (video.paused) {
         autoMutedFallback = false;
         updateUnmutePill();
-        applyMediaPrefs();
-        video.play().catch(function() {});
+        tryAutoplay();
       } else if (autoMutedFallback && video.muted) {
         unmuteFromGesture();
       } else {
@@ -591,15 +600,39 @@ export function buildCinemaPlayerHtml(): string {
       if (boostPct > 100 || audioCtx) ensureAudioBoost();
     },
     setMuted: function(muted) {
-      desiredMuted = Boolean(muted);
-      if (!desiredMuted) {
+      var wantMuted = Boolean(muted);
+      var wasPlaying = !video.paused;
+      desiredMuted = wantMuted;
+      if (!wantMuted) {
         autoMutedFallback = false;
         if (desiredVolume <= 0.01) desiredVolume = 0.9;
         video.volume = desiredVolume;
       }
-      video.muted = desiredMuted;
+      video.muted = wantMuted;
       updateUnmutePill();
       syncHud();
+      if (!wantMuted && wasPlaying) {
+        var revertMuted = function() {
+          autoMutedFallback = true;
+          desiredMuted = true;
+          video.muted = true;
+          updateUnmutePill();
+          syncHud();
+          video.play().catch(function() {});
+          emit({ type: "audio", muted: true, volume: video.volume, needsTapToUnmute: true });
+        };
+        var p = video.play();
+        if (p && typeof p.catch === "function") {
+          p.catch(revertMuted);
+        }
+        if (!userGesturedInWebView) {
+          setTimeout(function() {
+            if (!desiredMuted && video.paused) {
+              revertMuted();
+            }
+          }, 150);
+        }
+      }
     },
     pip: function() {
       if (document.pictureInPictureElement) {
