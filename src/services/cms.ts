@@ -24,20 +24,12 @@ interface CmsResponse {
   list?: CmsListEntry[];
 }
 
-/** Default built-in LibreTV-compatible public CMS sources (users can toggle, probe, or replace anytime). */
+/** Default built-in LibreTV-compatible public CMS sources ordered by verified M3U8 stream reliability. */
 export const DEFAULT_VOD_SOURCES: VodSource[] = [
   {
-    id: "ffzy",
-    name: "非凡影视",
-    baseUrl: "https://ffzy5.tv/api.php/provide/vod",
-    enabled: true,
-    health: "unknown",
-    failCount: 0,
-  },
-  {
-    id: "lzzy",
-    name: "量子资源",
-    baseUrl: "https://cj.lziapi.com/api.php/provide/vod",
+    id: "modu",
+    name: "魔都资源",
+    baseUrl: "https://www.mdzyapi.com/api.php/provide/vod",
     enabled: true,
     health: "unknown",
     failCount: 0,
@@ -51,9 +43,17 @@ export const DEFAULT_VOD_SOURCES: VodSource[] = [
     failCount: 0,
   },
   {
-    id: "tyyszy",
-    name: "天涯资源",
-    baseUrl: "https://tyyszy.com/api.php/provide/vod",
+    id: "ryzy",
+    name: "如意资源",
+    baseUrl: "https://cj.rycjapi.com/api.php/provide/vod",
+    enabled: true,
+    health: "unknown",
+    failCount: 0,
+  },
+  {
+    id: "lzzy",
+    name: "量子资源",
+    baseUrl: "https://cj.lziapi.com/api.php/provide/vod",
     enabled: true,
     health: "unknown",
     failCount: 0,
@@ -67,9 +67,25 @@ export const DEFAULT_VOD_SOURCES: VodSource[] = [
     failCount: 0,
   },
   {
+    id: "tyyszy",
+    name: "天涯资源",
+    baseUrl: "https://tyyszy.com/api.php/provide/vod",
+    enabled: true,
+    health: "unknown",
+    failCount: 0,
+  },
+  {
     id: "heimuer",
     name: "黑木耳",
     baseUrl: "https://json.heimuer.xyz/api.php/provide/vod",
+    enabled: true,
+    health: "unknown",
+    failCount: 0,
+  },
+  {
+    id: "ffzy",
+    name: "非凡影视",
+    baseUrl: "https://ffzy5.tv/api.php/provide/vod",
     enabled: true,
     health: "unknown",
     failCount: 0,
@@ -227,12 +243,71 @@ export async function probeVodSource(source: VodSource): Promise<number> {
   return Math.max(1, Date.now() - t0);
 }
 
+export interface GroupRankOptions {
+  sourcePriority?: string[];
+  streamFailCounts?: Record<string, number>;
+}
+
+/** Sorts candidate items for the same title so reliable, playable sources always come first. */
+export function sortVodItemsByReliability(
+  items: VodItem[],
+  options?: GroupRankOptions,
+): VodItem[] {
+  const priorityMap = new Map<string, number>();
+  (options?.sourcePriority ?? []).forEach((id, idx) => {
+    if (!priorityMap.has(id)) priorityMap.set(id, idx);
+  });
+  const failCounts = options?.streamFailCounts ?? {};
+
+  return [...items].sort((a, b) => {
+    // 1. Playable episodes always beat empty-episode stubs
+    const hasEpA = a.episodes.length > 0 ? 1 : 0;
+    const hasEpB = b.episodes.length > 0 ? 1 : 0;
+    if (hasEpA !== hasEpB) return hasEpB - hasEpA;
+
+    // 2. Demote sources that recently failed actual video stream playback (e.g. HTTP 403/404 M3U8)
+    const failA = failCounts[a.sourceId] ?? 0;
+    const failB = failCounts[b.sourceId] ?? 0;
+    if (failA !== failB) return failA - failB;
+
+    // 3. Respect configured source priority order
+    const prioA = priorityMap.get(a.sourceId) ?? Number.MAX_SAFE_INTEGER;
+    const prioB = priorityMap.get(b.sourceId) ?? Number.MAX_SAFE_INTEGER;
+    if (prioA !== prioB) return prioA - prioB;
+
+    // 4. Tie-break by lower search latency
+    return (a.latencyMs ?? 99999) - (b.latencyMs ?? 99999);
+  });
+}
+
+/** Picks the best untried fallback alternative when the current stream fails to play. */
+export function pickNextFallbackSource(
+  alternatives: VodItem[],
+  currentSourceId: string,
+  triedSourceIds: ReadonlySet<string>,
+  episodeIndex: number,
+  options?: GroupRankOptions,
+): VodItem | null {
+  const candidates = alternatives.filter(
+    (alt) => alt.sourceId !== currentSourceId && !triedSourceIds.has(alt.sourceId),
+  );
+  if (candidates.length === 0) return null;
+
+  const ranked = sortVodItemsByReliability(candidates, options);
+  // Prefer an alternative that explicitly has the requested episode index
+  const exactEp = ranked.find((alt) => Boolean(alt.episodes[episodeIndex]?.url));
+  if (exactEp) return exactEp;
+  // Otherwise accept any alternative with at least one playable episode (or hydratable vodId)
+  return ranked.find((alt) => alt.episodes.length > 0) ?? ranked[0] ?? null;
+}
+
 /** Aggregates concurrent search results across enabled, active (non-cooling) sources. */
 export async function searchAggregated(
   sources: VodSource[],
   keyword: string,
   options?: {
     retryCooling?: boolean;
+    streamFailCounts?: Record<string, number>;
     onSourceSuccess?: (sourceId: string, latencyMs: number) => void;
     onSourceFailure?: (sourceId: string) => void;
   },
@@ -264,11 +339,17 @@ export async function searchAggregated(
     }
   }
 
-  return groupSearchResults(flat);
+  return groupSearchResults(flat, {
+    sourcePriority: sources.map((s) => s.id),
+    streamFailCounts: options?.streamFailCounts,
+  });
 }
 
 /** Groups raw items from multiple sources by normalized title + year. */
-export function groupSearchResults(items: VodItem[]): AggregatedSearchGroup[] {
+export function groupSearchResults(
+  items: VodItem[],
+  options?: GroupRankOptions,
+): AggregatedSearchGroup[] {
   const map = new Map<string, AggregatedSearchGroup>();
   for (const item of items) {
     const normTitle = item.title
@@ -301,6 +382,10 @@ export function groupSearchResults(items: VodItem[]): AggregatedSearchGroup[] {
       if (!existing.description && item.description) existing.description = item.description;
       if (!existing.rating && item.rating) existing.rating = item.rating;
     }
+  }
+
+  for (const group of map.values()) {
+    group.sources = sortVodItemsByReliability(group.sources, options);
   }
 
   return Array.from(map.values()).sort((a, b) => {

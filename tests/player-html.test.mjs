@@ -51,6 +51,7 @@ function setup() {
   elements.set('v', element('v', 'VIDEO'));
   elements.set('idle', element('idle', 'DIV'));
   elements.set('idle-label', element('idle-label', 'SPAN'));
+  elements.set('unmute-pill', element('unmute-pill', 'BUTTON'));
   elements.set('hud', element('hud', 'DIV'));
   elements.set('seek', element('seek', 'INPUT'));
   elements.set('toggle', element('toggle', 'BUTTON'));

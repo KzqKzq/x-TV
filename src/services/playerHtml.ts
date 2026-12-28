@@ -145,6 +145,7 @@ export function buildCinemaPlayerHtml(): string {
   var unmutePill = document.getElementById("unmute-pill");
   var autoMutedFallback = false;
   function updateUnmutePill() {
+    if (!unmutePill) return;
     if (autoMutedFallback && video.muted && !video.paused) {
       unmutePill.classList.add("visible");
     } else {
@@ -178,10 +179,12 @@ export function buildCinemaPlayerHtml(): string {
       });
     }
   }
-  unmutePill.addEventListener("click", function(e) {
-    e.stopPropagation();
-    unmuteFromGesture();
-  });
+  if (unmutePill) {
+    unmutePill.addEventListener("click", function(e) {
+      e.stopPropagation();
+      unmuteFromGesture();
+    });
+  }
   video.addEventListener("click", function() {
     if (autoMutedFallback && video.muted) {
       unmuteFromGesture();
@@ -412,8 +415,11 @@ export function buildCinemaPlayerHtml(): string {
     emit({ type: "ended" });
   });
 
+  var loadSeq = 0;
+
   video.addEventListener("error", function() {
-    showError("视频加载失败，请切换片源或重试");
+    if (!video.src && !hls) return;
+    showError("视频加载失败，正在尝试切换线路…");
     emit({ type: "error", message: "视频流加载失败或格式不受支持" });
   });
 
@@ -429,32 +435,40 @@ export function buildCinemaPlayerHtml(): string {
     },
     load: function(url, startSec, isLive) {
       if (!url) return;
+      var seq = ++loadSeq;
       live = Boolean(isLive);
       showLoading(isLive ? "正在连接直播信号…" : "正在连接片源…");
       if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
 
       var wantsHls = url.indexOf(".m3u8") !== -1 || url.indexOf("/stream?") !== -1;
       if (wantsHls && window.Hls && window.Hls.isSupported()) {
-        hls = new window.Hls({
+        var instance = new window.Hls({
           enableWorker: true,
           lowLatencyMode: Boolean(isLive),
-          backBufferLength: 60
+          backBufferLength: 60,
+          manifestLoadingMaxRetry: 1,
+          manifestLoadingRetryDelay: 350,
+          manifestLoadingTimeOut: 8000
         });
-        hls.on(window.Hls.Events.ERROR, function(_, data) {
+        hls = instance;
+        instance.on(window.Hls.Events.ERROR, function(_, data) {
+          if (seq !== loadSeq) return;
           if (data && data.fatal) {
-            showError("片源连接失败，请切换线路重试");
+            showError("当前线路不可用，请稍候或切换线路");
             emit({ type: "error", message: "HLS 解析异常: " + (data.details || "network") });
           }
         });
-        hls.on(window.Hls.Events.LEVEL_SWITCHED, function(_, data) {
-          var lvl = hls.levels && hls.levels[data.level];
+        instance.on(window.Hls.Events.LEVEL_SWITCHED, function(_, data) {
+          if (seq !== loadSeq) return;
+          var lvl = instance.levels && instance.levels[data.level];
           if (lvl) {
             emit({ type: "resolution", width: lvl.width, height: lvl.height });
           }
         });
-        hls.loadSource(url);
-        hls.attachMedia(video);
-        hls.on(window.Hls.Events.MANIFEST_PARSED, function() {
+        instance.loadSource(url);
+        instance.attachMedia(video);
+        instance.on(window.Hls.Events.MANIFEST_PARSED, function() {
+          if (seq !== loadSeq) return;
           applyMediaPrefs();
           if (startSec && startSec > 2 && !isLive) {
             video.currentTime = startSec;
@@ -463,8 +477,9 @@ export function buildCinemaPlayerHtml(): string {
         });
       } else {
         video.src = url;
-        video.load();
+        if (typeof video.load === "function") video.load();
         video.onloadedmetadata = function() {
+          if (seq !== loadSeq) return;
           applyMediaPrefs();
           if (startSec && startSec > 2 && !isLive) {
             video.currentTime = startSec;

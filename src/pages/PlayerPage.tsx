@@ -1,13 +1,15 @@
-import { Scroll, Text, View, computed, effect, safeArea, signal, windowSize } from "nsh";
+import { Scroll, Text, View, cleanup, computed, effect, safeArea, signal, windowSize } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { isMobileLayout } from "../platform";
 import {
   enqueueDownload,
+  failoverPlayerSource,
   navigate,
   playerSession,
   playerSidebarOpen,
   playerSidebarTab,
   recordPlaybackProgress,
+  recordStreamSourceSuccess,
   saveSkipMarkers,
   selectPlayerEpisode,
   settings,
@@ -62,6 +64,45 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
 
   let bridge: PlayerBridgeHandle | null = null;
   let skippedIntroOnce = false;
+  let failoverScopeKey = "";
+  let triedSourceIds = new Set<string>();
+  let failoverInFlight = false;
+  let loadWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearLoadWatchdog = () => {
+    if (loadWatchdogTimer) {
+      clearTimeout(loadWatchdogTimer);
+      loadWatchdogTimer = null;
+    }
+  };
+
+  cleanup(clearLoadWatchdog);
+
+  const attemptAutoFailover = (fallbackErrorMsg: string) => {
+    clearLoadWatchdog();
+    const sess = playerSession();
+    if (!sess || sess.localFilePath) {
+      showToast(fallbackErrorMsg, { tone: "error" });
+      return;
+    }
+    if (failoverInFlight) return;
+    failoverInFlight = true;
+    triedSourceIds.add(sess.sourceId);
+    void failoverPlayerSource(sess.sourceId, triedSourceIds, currentSec())
+      .then((res) => {
+        if (res.switched && res.toName) {
+          showToast(`「${res.fromName}」线路不可用，已自动切换至「${res.toName}」`, { tone: "info" });
+        } else {
+          showToast(fallbackErrorMsg, { tone: "error" });
+        }
+      })
+      .catch(() => {
+        showToast(fallbackErrorMsg, { tone: "error" });
+      })
+      .finally(() => {
+        failoverInFlight = false;
+      });
+  };
 
   effect(() => {
     void pageMotion.play("fadeInUp", { duration: 220 });
@@ -91,12 +132,30 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
   // Reset per-episode display state cleanly whenever the active stream changes.
   effect(() => {
     const url = playableUrl();
+    clearLoadWatchdog();
     if (!url) return;
     const sess = playerSession();
+    const nextScope = sess ? `${sess.title}::${sess.episodeIndex}` : "";
+    if (nextScope !== failoverScopeKey) {
+      failoverScopeKey = nextScope;
+      triedSourceIds = new Set<string>();
+      failoverInFlight = false;
+    }
     currentSec.set(sess?.resumePositionSec ?? 0);
     durationSec.set(0);
     resolutionLabel.set("");
     skippedIntroOnce = false;
+
+    // If a remote stream hangs at 00:00 without loading metadata, auto-failover to a backup source.
+    if (sess && !sess.localFilePath) {
+      const expectedSourceId = sess.sourceId;
+      loadWatchdogTimer = setTimeout(() => {
+        const cur = playerSession();
+        if (cur && cur.sourceId === expectedSourceId && durationSec() <= 0) {
+          attemptAutoFailover("当前线路连接超时，请切换线路重试");
+        }
+      }, 12_000);
+    }
   });
 
   const currentMarkers = computed(() => {
@@ -121,10 +180,14 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
       isMuted.set(Boolean(ev.muted));
       if (ev.volume !== undefined) volume.set(ev.volume);
     } else if (ev.type === "loaded") {
+      clearLoadWatchdog();
       if (ev.duration && ev.duration > 0) durationSec.set(ev.duration);
       if (ev.width && ev.height) resolutionLabel.set(`${ev.height}P`);
       skippedIntroOnce = false;
+      const sess = playerSession();
+      if (sess?.sourceId) recordStreamSourceSuccess(sess.sourceId);
     } else if (ev.type === "timeupdate") {
+      clearLoadWatchdog();
       const pos = ev.currentTime ?? 0;
       const dur = ev.duration || durationSec();
       currentSec.set(pos);
@@ -154,7 +217,7 @@ export function PlayerPage(props: { fullscreen: boolean; onToggleFullscreen: () 
         selectPlayerEpisode(sess.episodeIndex + 1);
       }
     } else if (ev.type === "error" && ev.message) {
-      showToast(ev.message, { tone: "error" });
+      attemptAutoFailover(ev.message);
     }
   };
 

@@ -185,23 +185,30 @@ pub fn filter_ad_segments(playlist: &str, base_url: &str) -> AdFilterResult {
         };
     }
 
+    let total_segments: usize = blocks.iter().map(|b| b.segment_count).sum();
     let max_segments = blocks.iter().map(|b| b.segment_count).max().unwrap_or(0);
+    let is_chunked_stream = blocks.len() > 10 && max_segments < 20;
     let mut kept: Vec<String> = header_lines;
     let mut removed_segments = 0usize;
     let mut removed_seconds = 0.0f64;
+    let mut kept_segments = 0usize;
 
     for (idx, block) in blocks.iter().enumerate() {
-        // Heuristic: short discontinuity burst (< 25% of main body and <= 15 segments)
-        // with foreign host, explicit ad path, or short isolated splice, and NOT the largest feature block.
+        let explicit_ad = block.has_foreign_host || block.has_ad_keyword;
+        // Heuristic: short discontinuity burst (much smaller than main feature block and <= 15 segments).
+        // Never strip same-host blocks inside chunked-discontinuity streams (e.g. 50+ encoder chunks).
+        let heuristic_ad = !is_chunked_stream
+            && blocks.len() <= 10
+            && max_segments >= 12
+            && block.segment_count * 4 <= max_segments
+            && ((!block.has_key_or_map && block.segment_count <= 8) || idx + 1 < blocks.len());
+
         let is_short_splice = block.started_with_discontinuity
             && block.segment_count > 0
             && block.segment_count < max_segments
             && block.segment_count <= 15
             && block.duration_secs <= 48.0
-            && (block.has_foreign_host
-                || block.has_ad_keyword
-                || (!block.has_key_or_map && block.segment_count <= 8)
-                || idx + 1 < blocks.len());
+            && (explicit_ad || heuristic_ad);
 
         if is_short_splice {
             removed_segments += block.segment_count;
@@ -213,6 +220,7 @@ pub fn filter_ad_segments(playlist: &str, base_url: &str) -> AdFilterResult {
                 }
             }
         } else {
+            kept_segments += block.segment_count;
             // Omit standalone #EXT-X-DISCONTINUITY right before resumed feature block if we removed ads
             for l in &block.lines {
                 if l.trim() == "#EXT-X-DISCONTINUITY" && removed_segments > 0 {
@@ -221,6 +229,15 @@ pub fn filter_ad_segments(playlist: &str, base_url: &str) -> AdFilterResult {
                 kept.push(l.clone());
             }
         }
+    }
+
+    // Circuit breaker: never discard over one-third of a playlist or leave zero playable segments.
+    if removed_segments == 0 || kept_segments == 0 || removed_segments * 3 > total_segments {
+        return AdFilterResult {
+            content: playlist.to_string(),
+            removed_segments: 0,
+            removed_seconds: 0.0,
+        };
     }
 
     kept.extend(footer_lines);
@@ -410,6 +427,31 @@ seg5.ts
             "strip_ads=1",
         );
         assert!(rewritten.contains("http://127.0.0.1:41234/stream?url=https%3A%2F%2Fcdn.movie.com%2Fv1%2Fseg1.ts&strip_ads=1"));
+    }
+
+    #[test]
+    fn preserves_chunked_discontinuity_stream_without_ad_signals() {
+        let mut lines = vec![
+            "#EXTM3U".to_string(),
+            "#EXT-X-PLAYLIST-TYPE:VOD".to_string(),
+            "#EXT-X-VERSION:3".to_string(),
+            "#EXT-X-TARGETDURATION:8".to_string(),
+        ];
+        for chunk in 0..20 {
+            lines.push("#EXT-X-DISCONTINUITY".to_string());
+            let segs = if chunk == 10 { 7 } else { 5 };
+            for i in 0..segs {
+                lines.push("#EXTINF:4.0,".to_string());
+                lines.push(format!("chunk_{chunk}_{i}.ts"));
+            }
+        }
+        lines.push("#EXT-X-ENDLIST".to_string());
+        let playlist = lines.join("\n");
+
+        let res = filter_ad_segments(&playlist, "https://svip.ryiplay20.com/v/2000k/hls/index.m3u8");
+        assert_eq!(res.removed_segments, 0);
+        assert!(res.content.contains("chunk_0_0.ts"));
+        assert!(res.content.contains("chunk_19_4.ts"));
     }
 
     #[test]

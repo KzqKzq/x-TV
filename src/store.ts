@@ -21,9 +21,11 @@ import type {
 import {
   DEFAULT_VOD_SOURCES,
   fetchVodDetail,
+  pickNextFallbackSource,
   probeVodSource,
   searchAggregated,
   searchSingleSource,
+  sortVodItemsByReliability,
 } from "./services/cms";
 import { CURATED_DISCOVER_CATALOG, fetchDiscoverFeed } from "./services/recommend";
 import {
@@ -116,6 +118,7 @@ export const playerSidebarOpen = signal(false);
 export const playerSidebarTab = signal<"episodes" | "sources" | "skip">("episodes");
 
 export const sources = signal<VodSource[]>(defaultState().sources);
+export const streamSourceFailures = signal<Record<string, number>>({});
 export const iptvSubscriptions = signal<IptvSubscription[]>(defaultState().iptvSubscriptions);
 export const channels = signal<LiveChannel[]>(defaultState().channels);
 export const activeLiveChannelId = signal<string>(DEFAULT_LIVE_CHANNELS[0].id);
@@ -190,6 +193,25 @@ export function repairSourceIds(state: Partial<PersistedAppState>): boolean {
   return true;
 }
 
+/**
+ * Upgrades legacy default source lists where `ffzy` (currently returning HTTP 403 on M3U8 CDN)
+ * sat at index 0 before verified 200-OK defaults (`ryzy`, `modu`) existed.
+ * Leaves custom user source lists untouched.
+ */
+export function upgradeLegacyDefaultSources(saved: VodSource[]): { sources: VodSource[]; changed: boolean } {
+  if (saved.length === 0 || saved[0].id !== "ffzy") {
+    return { sources: saved, changed: false };
+  }
+  const existingIds = new Set(saved.map((s) => s.id));
+  const existingUrls = new Set(saved.map((s) => s.baseUrl));
+  const addedReliable = DEFAULT_VOD_SOURCES.filter(
+    (s) => (s.id === "ryzy" || s.id === "modu") && !existingIds.has(s.id) && !existingUrls.has(s.baseUrl),
+  ).map((s) => ({ ...s }));
+  const withoutLeadFfzy = saved.slice(1);
+  const reordered = [...addedReliable, ...withoutLeadFfzy, saved[0]];
+  return { sources: reordered, changed: true };
+}
+
 export async function initStore(): Promise<void> {
   if (initialized) return;
   initialized = true;
@@ -200,9 +222,12 @@ export async function initStore(): Promise<void> {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedAppState>;
       const repaired = repairSourceIds(parsed);
+      let migratedSources = false;
       batch(() => {
         if (Array.isArray(parsed.sources) && parsed.sources.length > 0) {
-          sources.set(parsed.sources);
+          const upgraded = upgradeLegacyDefaultSources(parsed.sources);
+          migratedSources = upgraded.changed;
+          sources.set(upgraded.sources);
         }
         if (Array.isArray(parsed.iptvSubscriptions) && parsed.iptvSubscriptions.length > 0) {
           iptvSubscriptions.set(parsed.iptvSubscriptions);
@@ -228,7 +253,7 @@ export async function initStore(): Promise<void> {
         if (parsed.lastLiveChannelId) activeLiveChannelId.set(parsed.lastLiveChannelId);
         if (parsed.previousLiveChannelId) previousLiveChannelId.set(parsed.previousLiveChannelId);
       });
-      if (repaired) schedulePersist();
+      if (repaired || migratedSources) schedulePersist();
     }
   } catch {
     // Use defaults cleanly
@@ -316,6 +341,28 @@ function updateSourceHealth(sourceId: string, ok: boolean, latencyMs?: number) {
   schedulePersist();
 }
 
+/** Demotes a source that failed real video stream playback (e.g. HTTP 403/404 M3U8) so subsequent clicks avoid it. */
+export function recordStreamSourceFailure(sourceId: string): void {
+  if (!sourceId) return;
+  const cur = streamSourceFailures();
+  const nextCount = (cur[sourceId] ?? 0) + 1;
+  streamSourceFailures.set({ ...cur, [sourceId]: nextCount });
+  if (nextCount >= 2) {
+    updateSourceHealth(sourceId, false);
+  }
+}
+
+/** Restores stream reliability priority once a source loads video metadata cleanly. */
+export function recordStreamSourceSuccess(sourceId: string): void {
+  if (!sourceId) return;
+  const cur = streamSourceFailures();
+  if (cur[sourceId]) {
+    const next = { ...cur };
+    delete next[sourceId];
+    streamSourceFailures.set(next);
+  }
+}
+
 export async function performSearch(rawKeyword: string): Promise<void> {
   const request = ++searchRequestId;
   searchReport.set("");
@@ -343,6 +390,7 @@ export async function performSearch(rawKeyword: string): Promise<void> {
     const groups = await searchAggregated(enabled, q, {
       // An explicit search retries enabled sources. Background lookups keep cooldowns.
       retryCooling: true,
+      streamFailCounts: streamSourceFailures(),
       onSourceSuccess: (id, ms) => {
         if (request === searchRequestId) updateSourceHealth(id, true, ms);
       },
@@ -362,6 +410,58 @@ export async function performSearch(rawKeyword: string): Promise<void> {
   } finally {
     if (request === searchRequestId) searchLoading.set(false);
   }
+}
+
+function isCommentaryOrTrailer(title: string): boolean {
+  return /解说|预告|花絮|片段|先导|特辑/.test(title);
+}
+
+/** Picks and merges the best matching group sources for a Discover card title. */
+function selectMatchedGroupSources(
+  groups: AggregatedSearchGroup[],
+  cleanQuery: string,
+  expectedYear?: string,
+): { best: AggregatedSearchGroup; mergedSources: VodItem[] } {
+  const normQuery = normalizeShowKey(cleanQuery);
+  const normWithYear = expectedYear ? normalizeShowKey(`${cleanQuery}${expectedYear}`) : "";
+
+  const scoreGroup = (g: AggregatedSearchGroup): number => {
+    const normTitle = normalizeShowKey(g.title);
+    const playableCount = g.sources.filter((s) => s.episodes.length > 0).length;
+    let score = playableCount * 10 + g.sources.length;
+    if (normTitle === normQuery) score += 120;
+    else if (normWithYear && normTitle === normWithYear) score += 100;
+    else if (normTitle.startsWith(normQuery)) score += 40;
+    if (expectedYear && g.year === expectedYear) score += 25;
+    if (isCommentaryOrTrailer(g.title) && !isCommentaryOrTrailer(cleanQuery)) score -= 90;
+    return score;
+  };
+
+  const ordered = [...groups].sort((a, b) => scoreGroup(b) - scoreGroup(a));
+  const best = ordered[0];
+  const merged: VodItem[] = [];
+  const seenSourceIds = new Set<string>();
+
+  for (const g of ordered) {
+    const normTitle = normalizeShowKey(g.title);
+    const exactish =
+      g === best ||
+      normTitle === normQuery ||
+      (Boolean(normWithYear) && normTitle === normWithYear);
+    if (!exactish) continue;
+    if (isCommentaryOrTrailer(g.title) && !isCommentaryOrTrailer(cleanQuery) && g !== best) continue;
+    for (const srcItem of g.sources) {
+      if (seenSourceIds.has(srcItem.sourceId)) continue;
+      seenSourceIds.add(srcItem.sourceId);
+      merged.push(srcItem);
+    }
+  }
+
+  const ranked = sortVodItemsByReliability(merged, {
+    sourcePriority: sources().map((s) => s.id),
+    streamFailCounts: streamSourceFailures(),
+  });
+  return { best, mergedSources: ranked };
 }
 
 /** Opens detail drawer for any Discover card, pre-populating metadata & triggering live source lookup. */
@@ -384,14 +484,15 @@ export async function openDetailFromCard(card: DiscoverCard): Promise<void> {
   const cleanQuery = card.title.split(" · ")[0].trim();
   try {
     const groups = await searchAggregated(sources(), cleanQuery, {
+      streamFailCounts: streamSourceFailures(),
       onSourceSuccess: (id, ms) => updateSourceHealth(id, true, ms),
       onSourceFailure: (id) => updateSourceHealth(id, false),
     });
     if (detailGroup()?.key === placeholderGroup.key && groups.length > 0) {
-      const best = groups[0];
+      const { best, mergedSources } = selectMatchedGroupSources(groups, cleanQuery, card.year);
       detailGroup.set({
         ...placeholderGroup,
-        sources: best.sources,
+        sources: mergedSources,
         remarks: best.remarks || placeholderGroup.remarks,
         description: placeholderGroup.description || best.description,
       });
@@ -551,11 +652,87 @@ export function selectPlayerEpisode(index: number): void {
 export async function switchPlayerSource(
   altItem: VodItem,
   currentPosSec: number,
+  options?: { silent?: boolean },
 ): Promise<void> {
   const sess = playerSession();
   if (!sess) return;
   await playVodItem(altItem, sess.episodeIndex, currentPosSec, sess.alternatives);
-  showToast(`已切换片源：${altItem.sourceName}`, { tone: "success" });
+  if (!options?.silent) {
+    showToast(`已切换片源：${altItem.sourceName}`, { tone: "success" });
+  }
+}
+
+/**
+ * Automatically switches to the next healthy backup source when the active stream fails.
+ * If playback started from History with no cached alternatives, performs a live rescue search.
+ */
+export async function failoverPlayerSource(
+  failedSourceId: string,
+  triedSourceIds: ReadonlySet<string>,
+  currentPosSec: number,
+): Promise<{ switched: boolean; fromName: string; toName?: string }> {
+  const sess = playerSession();
+  if (!sess || sess.localFilePath) {
+    return { switched: false, fromName: sess?.sourceName ?? "" };
+  }
+
+  const fromName = sess.sourceName;
+  recordStreamSourceFailure(failedSourceId);
+
+  const rankOpts = {
+    sourcePriority: sources().map((s) => s.id),
+    streamFailCounts: streamSourceFailures(),
+  };
+
+  let alternatives = sess.alternatives;
+  let nextAlt = pickNextFallbackSource(
+    alternatives,
+    failedSourceId,
+    triedSourceIds,
+    sess.episodeIndex,
+    rankOpts,
+  );
+
+  // Rescue path: e.g. resumed from History where only 1 source was recorded
+  if (!nextAlt && alternatives.length <= 1) {
+    try {
+      const cleanQuery = sess.title.split(" · ")[0].trim();
+      const groups = await searchAggregated(sources(), cleanQuery, {
+        streamFailCounts: streamSourceFailures(),
+        onSourceSuccess: (id, ms) => updateSourceHealth(id, true, ms),
+        onSourceFailure: (id) => updateSourceHealth(id, false),
+      });
+      if (groups.length > 0) {
+        const { mergedSources } = selectMatchedGroupSources(groups, cleanQuery);
+        const existingIds = new Set(alternatives.map((a) => a.sourceId));
+        alternatives = [
+          ...alternatives,
+          ...mergedSources.filter((item) => !existingIds.has(item.sourceId)),
+        ];
+        nextAlt = pickNextFallbackSource(
+          alternatives,
+          failedSourceId,
+          triedSourceIds,
+          sess.episodeIndex,
+          rankOpts,
+        );
+      }
+    } catch {
+      // Fall through to terminal error state
+    }
+  }
+
+  // Ensure user hasn't navigated away or switched titles while awaiting rescue lookup
+  const latest = playerSession();
+  if (!latest || latest.title !== sess.title || latest.episodeIndex !== sess.episodeIndex) {
+    return { switched: false, fromName };
+  }
+  if (!nextAlt) {
+    return { switched: false, fromName };
+  }
+
+  await playVodItem(nextAlt, latest.episodeIndex, currentPosSec, alternatives);
+  return { switched: true, fromName, toName: nextAlt.sourceName };
 }
 
 function upsertHistory(record: HistoryRecord) {
@@ -923,6 +1100,7 @@ export async function probeAllSources(): Promise<void> {
 }
 
 export function resetAllSourcesHealth(): void {
+  streamSourceFailures.set({});
   sources.set(
     sources().map((s) => ({
       ...s,
@@ -1091,6 +1269,7 @@ export function resetStoreForTest(): void {
     playerSession.set(null);
     playerSidebarOpen.set(false);
     sources.set(def.sources);
+    streamSourceFailures.set({});
     iptvSubscriptions.set(def.iptvSubscriptions);
     channels.set(def.channels);
     activeLiveChannelId.set(def.channels[0].id);

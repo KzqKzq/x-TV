@@ -1,8 +1,22 @@
 import { expect, open, test } from "nsh/test";
-import { parsePlayUrlEpisodes, groupSearchResults, decodeHtmlEntities } from "./src/services/cms";
+import {
+  DEFAULT_VOD_SOURCES,
+  decodeHtmlEntities,
+  groupSearchResults,
+  parsePlayUrlEpisodes,
+  pickNextFallbackSource,
+} from "./src/services/cms";
 import { parseM3uPlaylist, parseXmltvEpg, exportChannelsToM3u } from "./src/services/live";
 import { parseSubscriptionPayload } from "./src/services/subscription";
-import { repairSourceIds, resetStoreForTest } from "./src/store";
+import {
+  failoverPlayerSource,
+  playVodItem,
+  playerSession,
+  recordStreamSourceFailure,
+  repairSourceIds,
+  resetStoreForTest,
+  upgradeLegacyDefaultSources,
+} from "./src/store";
 import { groupDownloadCollections } from "./src/pages/DownloadsPage";
 import {
   compareSemver,
@@ -761,4 +775,54 @@ test("Android mobile layout renders Liquid Glass bottom dock and switches tabs c
   await app.waitFor("id:live-player-viewport");
   await app.press("id:mobile-tab-settings");
   await app.waitFor("id:settings-tab-general");
+});
+
+test("default VOD source ranking, legacy upgrade, and automatic playback failover recover from broken streams", async () => {
+  resetStoreForTest();
+
+  // 1. Verified reliable sources lead defaults; ffzy is demoted to fallback
+  expect(DEFAULT_VOD_SOURCES[0].id).toBe("modu");
+  expect(DEFAULT_VOD_SOURCES[DEFAULT_VOD_SOURCES.length - 1].id).toBe("ffzy");
+
+  // 2. Legacy persisted defaults starting with ffzy migrate safely without touching custom lists
+  const legacySaved = [
+    { id: "ffzy", name: "非凡影视", baseUrl: "https://ffzy5.tv/api.php/provide/vod", enabled: true, health: "unknown" as const, failCount: 0 },
+    { id: "bfzy", name: "暴风资源", baseUrl: "https://bfzyapi.com/api.php/provide/vod", enabled: true, health: "unknown" as const, failCount: 0 },
+  ];
+  const upgraded = upgradeLegacyDefaultSources(legacySaved);
+  expect(upgraded.changed).toBe(true);
+  expect(upgraded.sources[0].id).toBe("modu");
+  expect(upgraded.sources[upgraded.sources.length - 1].id).toBe("ffzy");
+
+  const customSaved = [
+    { id: "custom-1", name: "我的私有源", baseUrl: "https://my.vod/api", enabled: true, health: "unknown" as const, failCount: 0 },
+  ];
+  expect(upgradeLegacyDefaultSources(customSaved).changed).toBe(false);
+
+  // 3. Stream playback failures demote failing sources below healthy sources in groupSearchResults
+  const epA = [{ index: 0, title: "HD", url: "https://broken.test/1.m3u8" }];
+  const epB = [{ index: 0, title: "HD", url: "https://healthy.test/1.m3u8" }];
+  const itemA = { id: "1", sourceId: "ffzy", sourceName: "非凡影视", title: "测试大片", year: "2026", episodes: epA, latencyMs: 50 };
+  const itemB = { id: "2", sourceId: "bfzy", sourceName: "暴风资源", title: "测试大片", year: "2026", episodes: epB, latencyMs: 320 };
+  const grouped = groupSearchResults([itemA, itemB], {
+    sourcePriority: ["ffzy", "bfzy"],
+    streamFailCounts: { ffzy: 1 },
+  });
+  expect(grouped[0].sources[0].sourceId).toBe("bfzy");
+  expect(grouped[0].sources[1].sourceId).toBe("ffzy");
+
+  // 4. pickNextFallbackSource skips tried/failed sources and selects the healthiest untried backup
+  const tried = new Set<string>(["ffzy"]);
+  const next = pickNextFallbackSource([itemA, itemB], "ffzy", tried, 0);
+  expect(next?.sourceId).toBe("bfzy");
+
+  // 5. failoverPlayerSource switches active session automatically to the working backup
+  await playVodItem(itemA, 0, 12, [itemA, itemB]);
+  expect(playerSession()?.sourceId).toBe("ffzy");
+  const failoverRes = await failoverPlayerSource("ffzy", tried, 12);
+  expect(failoverRes.switched).toBe(true);
+  expect(failoverRes.toName).toBe("暴风资源");
+  expect(playerSession()?.sourceId).toBe("bfzy");
+  expect(playerSession()?.resumePositionSec).toBe(12);
+  recordStreamSourceFailure("ffzy");
 });
