@@ -135,8 +135,14 @@ export function DownloadsPage() {
   const activeFilter = signal<BookletFilter>("all");
   const openedCollectionKey = signal<string | null>(null);
 
+  let entrancePlayed = false;
   effect(() => {
+    if (entrancePlayed) return;
+    entrancePlayed = true;
     void pageMotion.play("fadeInUp", { duration: 220 });
+  });
+  // Run poster backfill outside reactive tracking so 250ms download progress ticks never re-trigger page entrance animations.
+  queueMicrotask(() => {
     void backfillDownloadPosters();
   });
 
